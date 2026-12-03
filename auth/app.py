@@ -361,6 +361,7 @@ def migrate_and_seed() -> None:
         elif row is None:
             print("Usuário master ainda não existe. Defina ADMIN_PASSWORD para criá-lo.")
         seed_tipos_documento(conn)
+        migrate_tipo_ordem(conn)
         seed_formas_pagamento(conn)
         seed_condicoes_pagamento(conn)
         migrate_contas(conn)
@@ -388,6 +389,37 @@ def seed_tipos_documento(conn) -> None:
         )
         """
     )
+
+
+def migrate_tipo_ordem(conn) -> None:
+    conn.execute("ALTER TABLE tipo_documento ADD COLUMN IF NOT EXISTS ordem integer NOT NULL DEFAULT 0")
+    conn.execute("UPDATE tipo_documento SET ordem = id WHERE ordem = 0")
+
+
+def ids_da_ordem(texto: str) -> list[int] | None:
+    partes = [parte.strip() for parte in (texto or "").split(",") if parte.strip()]
+    if not partes or len(partes) > 500:
+        return None
+    ids = []
+    for parte in partes:
+        if not parte.isdigit() or len(parte) > 18:
+            return None
+        ids.append(int(parte))
+    if len(ids) != len(set(ids)):
+        return None
+    return ids
+
+
+def gravar_ordem_tipos(conn, ids: list[int]) -> bool:
+    atuais = [row[0] for row in conn.execute("SELECT id FROM tipo_documento")]
+    if sorted(ids) != sorted(atuais):
+        return False
+    for posicao, item_id in enumerate(ids, start=1):
+        conn.execute(
+            "UPDATE tipo_documento SET ordem = %s, updated_at = now() WHERE id = %s",
+            (posicao, item_id),
+        )
+    return True
 
 
 def seed_formas_pagamento(conn) -> None:
@@ -837,6 +869,10 @@ html[data-theme="dark"] .error { color: #ffb4b4; }
 .pessoa-lista td:first-child { white-space: nowrap; }
 .pessoa-lista td:last-child, .pessoa-lista th:last-child { width: 112px; white-space: nowrap; }
 .pessoa-lista .row-actions { flex-wrap: nowrap; }
+.tipos-ordem { width: 100%; }
+.tipos-ordem .drag-col { width: 36px; color: var(--muted); text-align: center; cursor: grab; user-select: none; }
+.tipos-ordem tr.is-dragging { opacity: .45; }
+.ordem-hint { margin: 8px 0 0; }
 @media (max-width: 1280px) {
   .pessoa-desk { grid-template-columns: 1fr; }
   .pessoa-desk .pessoa-form { max-width: 420px; }
@@ -1090,7 +1126,16 @@ dialog.modal .dialog-actions button { width: auto; min-width: 120px; }
 .home-user { text-align: right; min-width: 0; }
 .home-user strong { display: block; font-size: 16px; }
 .home-user span { color: var(--muted); font-size: 13px; }
-.home-metrics, .home-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+.home-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.home-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+.home-metrics .metric { padding: 10px 12px; }
+.home-metrics .metric-body { margin-top: 4px; gap: 8px; flex-wrap: nowrap; }
+.home-metrics .metric-main { flex: 1 1 auto; }
+.home-metrics .metric-main strong { font-size: 22px; }
+.home-metrics .metric-side { gap: 2px; }
+.home-metrics .metric-side b { font-size: 13px; }
+.home-metrics .vencidos-cols { gap: 8px; margin-top: 6px; }
+.home-metrics .vencidos-cols strong { font-size: 20px; }
 .metric, .home-card {
   background: var(--white); border-radius: 16px; box-shadow: var(--shadow);
   padding: 16px 18px; min-width: 0; border-top: 3px solid var(--green);
@@ -1148,7 +1193,8 @@ html[data-theme="dark"] .backup-latest { background: #1c3a2c; }
   .pessoa-desk { grid-template-columns: 1fr; }
   .pessoa-desk .pessoa-form { max-width: none; }
   .pessoa-desk .pessoa-lista { min-height: 420px; }
-  .home-metrics, .home-split, .vencidos-cols, .backup-item { grid-template-columns: 1fr; }
+  .home-split, .vencidos-cols, .backup-item { grid-template-columns: 1fr; }
+  .home-metrics { grid-template-columns: 1fr; }
   .vencidos-cols > div:last-child, .backup-actions, .app-body form.inline-form { text-align: left; justify-content: flex-start; }
   .metric-main strong { font-size: 26px; }
   .title-action { grid-column: 1 / -1; padding-top: 0; }
@@ -1287,7 +1333,7 @@ def parse_record_id(value: str) -> int | None:
 def list_tipos(conn, q: str):
     if not q:
         return conn.execute(
-            "SELECT id, nome, descricao, esfera FROM tipo_documento ORDER BY id"
+            "SELECT id, nome, descricao, esfera FROM tipo_documento ORDER BY ordem, id"
         ).fetchall()
     pattern = like_pattern(q)
     return conn.execute(
@@ -1297,7 +1343,7 @@ def list_tipos(conn, q: str):
         WHERE nome ILIKE %s ESCAPE '\\'
            OR descricao ILIKE %s ESCAPE '\\'
            OR esfera ILIKE %s ESCAPE '\\'
-        ORDER BY id
+        ORDER BY ordem, id
         """,
         (pattern, pattern, pattern),
     ).fetchall()
@@ -1715,19 +1761,78 @@ def tipos_page(*, rows, q: str, aviso: str, erro: str, editor: dict | None) -> b
   {cancel}
 </form>
 """
+    pode_arrastar = bool(rows) and not q
     body_rows = []
     for item_id, nome, descricao, esfera in rows:
         selected = " is-selected" if str(item_id) == str(editor.get("id") or "") else ""
+        arraste = ""
+        if pode_arrastar:
+            arraste = '<td class="drag-col" draggable="true" title="Arrastar para ordenar">⋮⋮</td>'
         body_rows.append(
-            f'<tr class="{selected.strip()}">'
+            f'<tr class="{selected.strip()}" data-id="{item_id}">'
+            f"{arraste}"
             f"<td><strong>{esc(nome)}</strong></td><td>{esc(descricao)}</td><td>{esc(esfera)}</td>"
             f"<td>{row_actions(TIPOS_PATH, item_id, q, 'Excluir este tipo de documento?')}</td></tr>"
         )
-    table = (
-        "<table class=\"grid\"><thead><tr><th>Nome</th><th>Descrição</th><th>Esfera</th><th>Ações</th></tr></thead><tbody>"
-        + ("".join(body_rows) or '<tr><td colspan="4">Nenhum tipo de documento encontrado.</td></tr>')
+    colunas = 5 if pode_arrastar else 4
+    cabecalho = "<th></th>" if pode_arrastar else ""
+    vazio = f'<tr><td colspan="{colunas}">Nenhum tipo de documento encontrado.</td></tr>'
+    tabela = (
+        f'<table class="grid tipos-ordem" id="tipos-ordem"><thead><tr>{cabecalho}'
+        "<th>Nome</th><th>Descrição</th><th>Esfera</th><th>Ações</th></tr></thead><tbody>"
+        + ("".join(body_rows) or vazio)
         + "</tbody></table>"
     )
+    if pode_arrastar:
+        dica = "Arraste uma linha para definir a ordem. Essa ordem aparece no tipo de documento de contas a pagar e de contas a receber."
+        script = """
+<form id="ordem-form" method="post" action="/restrito/cadastros/tipos-de-documentos">
+  <input type="hidden" name="acao" value="ordenar">
+  <input type="hidden" name="ids" id="ordem-ids" value="">
+</form>
+<script>
+const corpo = document.querySelector("#tipos-ordem tbody");
+let arrastada = null;
+function linhaDe(alvo) { return alvo && alvo.closest ? alvo.closest("tr[data-id]") : null; }
+corpo.querySelectorAll(".drag-col").forEach((alca) => {
+  alca.addEventListener("dragstart", (evento) => {
+    arrastada = linhaDe(alca);
+    if (!arrastada) return;
+    arrastada.classList.add("is-dragging");
+    if (evento.dataTransfer) {
+      evento.dataTransfer.effectAllowed = "move";
+      evento.dataTransfer.setData("text/plain", arrastada.dataset.id);
+    }
+  });
+  alca.addEventListener("dragend", () => {
+    if (arrastada) arrastada.classList.remove("is-dragging");
+    arrastada = null;
+  });
+});
+corpo.querySelectorAll("tr[data-id]").forEach((linha) => {
+  linha.addEventListener("dragover", (evento) => {
+    evento.preventDefault();
+    if (!arrastada || arrastada === linha) return;
+    const caixa = linha.getBoundingClientRect();
+    const antes = evento.clientY < caixa.top + caixa.height / 2;
+    corpo.insertBefore(arrastada, antes ? linha : linha.nextSibling);
+  });
+  linha.addEventListener("drop", (evento) => {
+    evento.preventDefault();
+    const ids = [...corpo.querySelectorAll("tr[data-id]")].map((item) => item.dataset.id);
+    document.getElementById("ordem-ids").value = ids.join(",");
+    document.getElementById("ordem-form").requestSubmit();
+  });
+});
+</script>
+"""
+    elif q:
+        dica = "Limpe a pesquisa para arrastar a ordem da lista completa."
+        script = ""
+    else:
+        dica = ""
+        script = ""
+    table = tabela + (f'<p class="hint ordem-hint">{esc(dica)}</p>' if dica else "") + script
     body = screen(
         "CADASTROS", "Tipos de Documentos", "Tipos usados em títulos e lançamentos.",
         flashes_html(aviso, erro), editor["titulo"], form, "Tipos cadastrados", len(rows), table,
@@ -2530,10 +2635,12 @@ class Handler(BaseHTTPRequestHandler):
             "incluido": "Tipo de documento incluído.",
             "alterado": "Tipo de documento alterado.",
             "excluido": "Tipo de documento deletado.",
+            "ordenado": "Ordem dos tipos atualizada.",
         }.get(params.get("aviso", ""), "")
         erro = {
             "selecione": "Selecione um registro na grade.",
             "ausente": "Registro não encontrado.",
+            "ordem": "Não foi possível salvar a ordem. Atualize a grade e tente de novo.",
         }.get(params.get("erro", ""), "")
         editor = None
         with connect() as conn:
@@ -2566,6 +2673,9 @@ class Handler(BaseHTTPRequestHandler):
     def handle_tipos_post(self, form: dict[str, str]) -> None:
         acao = form.get("acao", "")
         q = form.get("q", "").strip()[:80]
+        if acao == "ordenar":
+            self.ordenar_tipos(form.get("ids", ""))
+            return
         if acao == "salvar":
             self.save_tipo(form, q)
             return
@@ -2592,6 +2702,18 @@ class Handler(BaseHTTPRequestHandler):
             self.redirect(tipos_url(q=q, aviso="excluido"))
             return
         self.redirect(TIPOS_PATH)
+
+    def ordenar_tipos(self, texto: str) -> None:
+        ids = ids_da_ordem(texto)
+        if ids is None:
+            self.redirect(tipos_url(erro="ordem"))
+            return
+        with connect() as conn:
+            if not gravar_ordem_tipos(conn, ids):
+                self.redirect(tipos_url(erro="ordem"))
+                return
+            conn.commit()
+        self.redirect(tipos_url(aviso="ordenado"))
 
     def save_tipo(self, form: dict[str, str], q: str) -> None:
         item_id = parse_record_id(form.get("id", ""))
@@ -2631,8 +2753,8 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     conn.execute(
                         """
-                        INSERT INTO tipo_documento (nome, descricao, esfera)
-                        VALUES (%s, %s, %s)
+                        INSERT INTO tipo_documento (nome, descricao, esfera, ordem)
+                        VALUES (%s, %s, %s, (SELECT COALESCE(MAX(ordem), 0) + 1 FROM tipo_documento))
                         """,
                         (nome, descricao, esfera),
                     )

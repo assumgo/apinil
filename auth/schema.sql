@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS tipo_documento (
     nome text NOT NULL,
     descricao text NOT NULL,
     esfera text NOT NULL,
+    ordem integer NOT NULL DEFAULT 0,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT tipo_documento_nome_uniq UNIQUE (nome),
@@ -42,6 +43,8 @@ CREATE TABLE IF NOT EXISTS tipo_documento (
 
 CREATE UNIQUE INDEX IF NOT EXISTS tipo_documento_nome_lower_idx
     ON tipo_documento (lower(nome));
+
+ALTER TABLE tipo_documento ADD COLUMN IF NOT EXISTS ordem integer NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS forma_pagamento (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

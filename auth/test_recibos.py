@@ -97,6 +97,12 @@ class InconsistenciaTest(unittest.TestCase):
         self.assertEqual(fin.numero_efetivo("", 15), "15")
         self.assertEqual(fin.numero_efetivo("  RC-9 ", 15), "RC-9")
 
+    def test_receber_exige_plano_e_centro(self):
+        editor = self.editor(natureza="receber", plano_conta_id="", centro_custo_id="")
+        erros = fin.validate_lancamento(editor)
+        self.assertIn("plano_conta_id", erros)
+        self.assertIn("centro_custo_id", erros)
+
     def test_recibo_aceita_numero_vazio(self):
         editor = self.editor(numero_documento="", numero_opcional=True)
         erros = fin.validate_lancamento(editor)
@@ -127,6 +133,16 @@ class GradeTest(unittest.TestCase):
         self.assertNotIn('name="parcela_valor_1"', html)
         self.assertIn('data-viva="0"', html)
         self.assertIn(">Recibos<", html)
+        self.assertIn("Plano de contas", html)
+        self.assertIn("Centro de custo", html)
+
+    def test_receber_tem_plano_e_centro(self):
+        html = self.pagina(natureza="receber")
+        self.assertIn("Contas a receber", html)
+        self.assertIn('class="plano-campo"', html)
+        self.assertIn('class="centro-campo"', html)
+        self.assertIn('name="plano_conta_id"', html)
+        self.assertIn('name="centro_custo_id"', html)
 
     def test_conta_selecionada_mostra_parcelas(self):
         editor = fin.blank_lancamento("pagar")

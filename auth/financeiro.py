@@ -1034,7 +1034,7 @@ def proximo_numero_documento(conn, prefixo: str) -> str:
 
 def carregar_apoio(conn, natureza: str):
     tipos = conn.execute(
-        "SELECT id, nome, descricao FROM tipo_documento ORDER BY nome"
+        "SELECT id, nome, descricao FROM tipo_documento ORDER BY ordem, id"
     ).fetchall()
     papel = ("fornecedor", "ambos") if natureza == "pagar" else ("cliente", "ambos")
     pessoas = [
@@ -1159,11 +1159,10 @@ def validate_lancamento(editor: dict) -> dict[str, str]:
         errors["numero_documento"] = "Informe o número do documento."
     elif len(editor["numero_documento"]) > 40:
         errors["numero_documento"] = "Use no máximo 40 caracteres."
-    if editor.get("natureza") == "pagar":
-        if not str(editor.get("plano_conta_id", "")).isdigit():
-            errors["plano_conta_id"] = "Escolha o plano de contas."
-        if not str(editor.get("centro_custo_id", "")).isdigit():
-            errors["centro_custo_id"] = "Escolha o centro de custo."
+    if not str(editor.get("plano_conta_id", "")).isdigit():
+        errors["plano_conta_id"] = "Escolha o plano de contas."
+    if not str(editor.get("centro_custo_id", "")).isdigit():
+        errors["centro_custo_id"] = "Escolha o centro de custo."
     if not editor["forma_pagamento_id"].isdigit():
         errors["forma_pagamento_id"] = "Escolha a forma de pagamento."
     if not editor["condicao_pagamento_id"].isdigit():
@@ -1360,12 +1359,9 @@ def conferir_referencias(conn, editor: dict) -> dict[str, str]:
     consultas = (
         ("forma_pagamento_id", "forma_pagamento", "Escolha uma forma de pagamento cadastrada."),
         ("condicao_pagamento_id", "condicao_pagamento", "Escolha uma condição de pagamento cadastrada."),
+        ("plano_conta_id", "plano_conta", "Escolha um plano de contas cadastrado."),
+        ("centro_custo_id", "centro_custo", "Escolha um centro de custo cadastrado."),
     )
-    if editor.get("natureza") == "pagar":
-        consultas = consultas + (
-            ("plano_conta_id", "plano_conta", "Escolha um plano de contas cadastrado."),
-            ("centro_custo_id", "centro_custo", "Escolha um centro de custo cadastrado."),
-        )
     for campo, tabela, mensagem in consultas:
         valor = str(editor.get(campo) or "")
         if not valor.isdigit():
@@ -1714,28 +1710,26 @@ def lancamento_page(conn, natureza: str, rows, filtros: dict, aviso: str, erro: 
         extra = 'data-auto="1"' if prefixo_numero_automatico(nome, descricao) else ""
         rotulo = f"{nome} · {descricao}" if descricao else nome
         opcoes_tipo.append((item_id, rotulo, extra))
-    classificacao = ""
-    if natureza == "pagar":
-        planos = [
-            (item_id, f"{codigo} · {nome}", "")
-            for item_id, codigo, nome in conn.execute(
-                "SELECT id, codigo_reduzido, nome FROM plano_conta ORDER BY codigo_reduzido, id"
-            )
-        ]
-        centros = [
-            (item_id, f"{codigo} · {nome}", "")
-            for item_id, codigo, nome in conn.execute(
-                "SELECT id, codigo_reduzido, nome FROM centro_custo ORDER BY codigo_reduzido, id"
-            )
-        ]
-        classificacao = (
-            f'<label class="plano-campo">Plano de contas<select name="plano_conta_id">'
-            f'{opcoes(planos, editor.get("plano_conta_id", ""), "Selecione")}</select>'
-            f'{app.field_error(errors, "plano_conta_id")}</label>'
-            f'<label class="centro-campo">Centro de custo<select name="centro_custo_id">'
-            f'{opcoes(centros, editor.get("centro_custo_id", ""), "Selecione")}</select>'
-            f'{app.field_error(errors, "centro_custo_id")}</label>'
+    planos = [
+        (item_id, f"{codigo} · {nome}", "")
+        for item_id, codigo, nome in conn.execute(
+            "SELECT id, codigo_reduzido, nome FROM plano_conta ORDER BY codigo_reduzido, id"
         )
+    ]
+    centros = [
+        (item_id, f"{codigo} · {nome}", "")
+        for item_id, codigo, nome in conn.execute(
+            "SELECT id, codigo_reduzido, nome FROM centro_custo ORDER BY codigo_reduzido, id"
+        )
+    ]
+    classificacao = (
+        f'<label class="plano-campo">Plano de contas<select name="plano_conta_id">'
+        f'{opcoes(planos, editor.get("plano_conta_id", ""), "Selecione")}</select>'
+        f'{app.field_error(errors, "plano_conta_id")}</label>'
+        f'<label class="centro-campo">Centro de custo<select name="centro_custo_id">'
+        f'{opcoes(centros, editor.get("centro_custo_id", ""), "Selecione")}</select>'
+        f'{app.field_error(errors, "centro_custo_id")}</label>'
+    )
     form = f"""
 <form id="entrada" class="record-form finance-form" method="post" action="{path}" enctype="multipart/form-data">
   <input type="hidden" name="id" value="{app.esc(editor.get("id", ""))}">
@@ -2104,7 +2098,7 @@ def handle_lancamento_post(handler, form: dict, natureza: str) -> None:
             "tipo_documento_id": (
                 "Não foi possível gravar. Confira tipo, fornecedor, forma, condição, plano de contas e centro de custo."
                 if natureza == "pagar"
-                else "Não foi possível gravar. Confira tipo, pessoa, forma e condição."
+                else "Não foi possível gravar. Confira tipo, cliente, forma, condição, plano de contas e centro de custo."
             )
         }
         with app.connect() as conn:
