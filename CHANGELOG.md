@@ -2,6 +2,12 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.17 — 2026-12-03
+
+- Os seis quadros do início ficam em duas linhas e três colunas, menores. As listas de pendências e o histórico passam a mostrar até quinze linhas.
+- Contas a receber pede plano de contas e centro de custo, no mesmo lugar em que contas a pagar já pedia.
+- A grade de tipos de documento pode ser arrastada. A ordem deixada na grade é a ordem do tipo de documento em contas a pagar e em contas a receber.
+
 ## 0.9.16 — 2026-11-27
 
 - A tela de pessoas deixa o cadastro mais estreito e amplia a lista de pessoas cadastradas.

@@ -12,8 +12,54 @@ from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import app as aplicacao
 import financeiro
 import painel
+
+
+class OrdemTipoTest(unittest.TestCase):
+    def test_ids_rejeitam_repetido_e_texto(self):
+        self.assertEqual(aplicacao.ids_da_ordem("4,1,2"), [4, 1, 2])
+        self.assertIsNone(aplicacao.ids_da_ordem("1,1"))
+        self.assertIsNone(aplicacao.ids_da_ordem("1,a"))
+        self.assertIsNone(aplicacao.ids_da_ordem(""))
+
+    def test_gravar_so_com_a_lista_completa(self):
+        class Conn:
+            def __init__(self):
+                self.updates = []
+
+            def execute(self, sql, params=None):
+                if sql.strip().upper().startswith("SELECT"):
+                    self.rows = [(1,), (2,), (4,)]
+                else:
+                    self.updates.append(params)
+                    self.rows = []
+                return self
+
+            def __iter__(self):
+                return iter(self.rows)
+
+        conn = Conn()
+        self.assertFalse(aplicacao.gravar_ordem_tipos(conn, [1, 2]))
+        self.assertEqual(conn.updates, [])
+        self.assertTrue(aplicacao.gravar_ordem_tipos(conn, [4, 1, 2]))
+        self.assertEqual(conn.updates, [(1, 4), (2, 1), (3, 2)])
+
+    def test_grade_tem_alca_de_arraste(self):
+        html = aplicacao.tipos_page(
+            rows=[(2, "BOL", "Boleto", "Geral"), (1, "NFe", "Nota", "Nacional")],
+            q="", aviso="", erro="", editor=None,
+        ).decode("utf-8")
+        self.assertLess(html.find('data-id="2"'), html.find('data-id="1"'))
+        self.assertIn("Arrastar para ordenar", html)
+        self.assertIn('name="acao" value="ordenar"', html)
+        filtrada = aplicacao.tipos_page(
+            rows=[(1, "NFe", "Nota", "Nacional")],
+            q="nota", aviso="", erro="", editor=None,
+        ).decode("utf-8")
+        self.assertNotIn("Arrastar para ordenar", filtrada)
+        self.assertIn("Limpe a pesquisa", filtrada)
 
 
 class PeriodoTest(unittest.TestCase):
@@ -229,6 +275,10 @@ class InicioHtmlTest(unittest.TestCase):
             self.assertIn(texto, html)
         self.assertIn("natureza=pagar&amp;situacao=aberto&amp;pesquisar=1", html)
         self.assertIn("natureza=receber&amp;situacao=aberto&amp;pesquisar=1", html)
+        topo = html.split('class="home-metrics"', 1)[1].split('class="home-split"', 1)[0]
+        for texto in ("A pagar hoje", "A receber hoje", "Pago hoje", "Recebido hoje", "Vencidos", "Saldo previsto"):
+            self.assertIn(texto, topo)
+        self.assertNotIn("Contas a pagar pendentes", topo)
         self.assertIn('href="/restrito/backups"', html)
         self.assertIn('href="/restrito/relatorios/historico"', html)
         visitante = painel.render_inicio({"name": "Ana", "role": "user"}, dados).decode("utf-8")
@@ -256,6 +306,7 @@ class InicioHtmlTest(unittest.TestCase):
         self.assertIn("data_baixa", texto)
         self.assertIn("vencimento BETWEEN", texto)
         self.assertIn("acao <> 'visualizacao'", texto)
+        self.assertIn("LIMIT 15", texto)
         saldo = next(sql for sql in conexao.sqls if "BETWEEN" in sql and "-" in sql)
         self.assertNotIn("status", saldo)
 

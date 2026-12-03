@@ -170,7 +170,7 @@ def _pendentes(conn, natureza: str):
         LEFT JOIN pessoa p ON p.id = t.pessoa_id
         WHERE t.natureza = %s AND t.status = 'aberto'
         ORDER BY t.vencimento, t.id
-        LIMIT 10
+        LIMIT 15
         """,
         (natureza,),
     ).fetchall()
@@ -206,7 +206,7 @@ def carregar_inicio(conn, dia: date | None = None) -> dict:
         FROM auditoria
         WHERE acao <> 'visualizacao'
         ORDER BY created_at DESC, id DESC
-        LIMIT 10
+        LIMIT 15
         """
     ).fetchall()
     return {
@@ -346,8 +346,6 @@ def render_inicio(user: dict, dados: dict, params: dict | None = None) -> bytes:
   {_metrica("A receber hoje", "Em aberto", dados["receber_aberto"], "receber")}
   {_metrica("Pago hoje", "Baixado", dados["pagar_baixado"], "pagar")}
   {_metrica("Recebido hoje", "Baixado", dados["receber_baixado"], "receber")}
-</section>
-<section class="home-split">
   <article class="metric">
     <div class="metric-label"><span>Vencidos</span><em>Em aberto</em></div>
     <div class="vencidos-cols">
