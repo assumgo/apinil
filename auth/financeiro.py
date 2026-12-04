@@ -1746,8 +1746,8 @@ def lancamento_page(conn, natureza: str, rows, filtros: dict, aviso: str, erro: 
   <label>Tipo de documento<select name="tipo_documento_id" id="tipo-documento">{opcoes(opcoes_tipo, editor.get("tipo_documento_id", ""), "Selecione")}</select>{app.field_error(errors, "tipo_documento_id")}</label>
   <label class="span-2">{pessoa_label}<select name="pessoa_id">{opcoes(pessoas, editor.get("pessoa_id", ""), "Selecione")}</select>{app.field_error(errors, "pessoa_id")}</label>
   <label>Número<input name="numero_documento" id="numero-documento" maxlength="40" value="{app.esc(editor.get("numero_documento", ""))}">{app.field_error(errors, "numero_documento")}</label>
-  <label>Valor total<input name="valor_total" id="valor-total" inputmode="decimal" placeholder="0,00" value="{app.esc(format_valor(editor.get("valor_total", "")) or editor.get("valor_total", ""))}">{app.field_error(errors, "valor_total")}</label>
-  <label>Emissão<input name="data_emissao" id="emissao" placeholder="dd/mm/aaaa" value="{app.esc(editor.get("data_emissao", ""))}">{app.field_error(errors, "data_emissao")}</label>
+  <label>Valor total<input name="valor_total" id="valor-total" inputmode="decimal" placeholder="0,00" value="{app.esc(format_valor(editor.get("valor_total", "")) or editor.get("valor_total", ""))}" class="mask-valor">{app.field_error(errors, "valor_total")}</label>
+  <label>Emissão<input name="data_emissao" id="emissao" placeholder="dd/mm/aaaa" value="{app.esc(editor.get("data_emissao", ""))}" class="mask-data">{app.field_error(errors, "data_emissao")}</label>
   <label>Forma<select name="forma_pagamento_id">{opcoes(formas, editor.get("forma_pagamento_id", ""), "Selecione")}</select>{app.field_error(errors, "forma_pagamento_id")}</label>
   <label>Condição<select name="condicao_pagamento_id" id="condicao">{opcoes(condicoes, editor.get("condicao_pagamento_id", ""), "Selecione")}</select>{app.field_error(errors, "condicao_pagamento_id")}</label>
   <label>Parcelas<input name="qtde_parcelas" id="qtde" inputmode="numeric" value="{app.esc(str(editor.get("qtde_parcelas", "1")))}">{app.field_error(errors, "qtde_parcelas")}</label>
@@ -1789,10 +1789,10 @@ def lancamento_page(conn, natureza: str, rows, filtros: dict, aviso: str, erro: 
         )
     filtro = f"""
 <form class="pay-filters" method="get" action="{path}">
-  <label>Vencimento de<input name="vencimento_de" placeholder="dd/mm/aaaa" value="{app.esc(filtros.get("vencimento_de", ""))}">{app.field_error(busca_erros, "vencimento_de")}</label>
-  <label>Vencimento até<input name="vencimento_ate" placeholder="dd/mm/aaaa" value="{app.esc(filtros.get("vencimento_ate", ""))}">{app.field_error(busca_erros, "vencimento_ate")}</label>
+  <label>Vencimento de<input name="vencimento_de" placeholder="dd/mm/aaaa" value="{app.esc(filtros.get("vencimento_de", ""))}" class="mask-data">{app.field_error(busca_erros, "vencimento_de")}</label>
+  <label>Vencimento até<input name="vencimento_ate" placeholder="dd/mm/aaaa" value="{app.esc(filtros.get("vencimento_ate", ""))}" class="mask-data">{app.field_error(busca_erros, "vencimento_ate")}</label>
   <label>Número<input name="numero" value="{app.esc(filtros.get("numero", ""))}"></label>
-  <label>Valor<input name="valor" inputmode="decimal" placeholder="0,00" value="{app.esc(filtros.get("valor", ""))}">{app.field_error(busca_erros, "valor")}</label>
+  <label>Valor<input name="valor" inputmode="decimal" placeholder="0,00" value="{app.esc(filtros.get("valor", ""))}" class="mask-valor">{app.field_error(busca_erros, "valor")}</label>
   <label>Pessoa<input name="pessoa" value="{app.esc(filtros.get("pessoa", ""))}"></label>
   <div class="pay-actions">
     <button type="submit" name="pesquisar" value="1">Pesquisar</button>
@@ -1826,7 +1826,8 @@ def lancamento_page(conn, natureza: str, rows, filtros: dict, aviso: str, erro: 
   <div class="panel-head"><h2>{app.esc(editor["titulo"])}</h2>
     <div class="form-actions">
       <button form="entrada" type="submit" name="acao" value="ler">Ler arquivo</button>
-      <button form="entrada" type="submit" name="acao" value="gerar">Gerar títulos</button>
+      <button form="entrada" type="submit" name="acao" value="gerar-parcelas" id="btn-gerar-parcelas">Gerar parcelas</button>
+      <button form="entrada" type="submit" name="acao" value="gerar" id="btn-gerar-titulos" disabled style="display:none;">Gerar títulos</button>
     </div>
   </div>
   {app.flashes_html(aviso, erro)}
@@ -1979,6 +1980,93 @@ formEntrada.addEventListener("submit", (event) => {{
   event.preventDefault();
   abrirConfirmacao(lista);
 }});
+// NOVAS FUNCIONALIDADES: máscaras e grid de parcelas
+function atualizarBotoesGerar() {{
+  const btnGerarParcelas = document.getElementById("btn-gerar-parcelas");
+  const btnGerarTitulos = document.getElementById("btn-gerar-titulos");
+  if (!btnGerarTitulos) return;
+  const temParcelas = !!document.querySelector("#parcelas input[name^=parcela_valor_]");
+  if (temParcelas) {{
+    btnGerarParcelas.style.display = "none";
+    btnGerarTitulos.style.display = "inline-block";
+    btnGerarTitulos.disabled = true;
+  }} else {{
+    btnGerarParcelas.style.display = "inline-block";
+    btnGerarTitulos.style.display = "none";
+  }}
+}}
+function mascararData(input) {{
+  let valor = input.value.replace(/\D/g, "");
+  if (valor.length > 8) valor = valor.slice(0, 8);
+  if (valor.length <= 2) {{
+    input.value = valor;
+  }} else if (valor.length <= 4) {{
+    input.value = valor.slice(0, 2) + "/" + valor.slice(2);
+  }} else {{
+    input.value = valor.slice(0, 2) + "/" + valor.slice(2, 4) + "/" + valor.slice(4);
+  }}
+}}
+function mascararValor(input) {{
+  const original = input.value;
+  let valor = input.value.replace(/\D/g, "");
+  if (!valor) {{
+    input.value = "";
+    return;
+  }}
+  const neg = original.startsWith("-");
+  const inteiro = valor.slice(0, -2) || "0";
+  const frac = (valor.slice(-2) || "00").padStart(2, "0");
+  const formatado = (neg ? "-" : "") + parseInt(inteiro).toLocaleString("pt-BR") + "," + frac;
+  input.value = formatado;
+}}
+document.querySelectorAll(".mask-data").forEach((input) => {{
+  input.addEventListener("blur", () => mascararData(input));
+}});
+document.querySelectorAll(".mask-valor").forEach((input) => {{
+  input.addEventListener("blur", () => mascararValor(input));
+}});
+// Interceptar submit do formulário para "gerar-parcelas"
+formEntrada.addEventListener("submit", (event) => {{
+  const acao = event.submitter ? event.submitter.value : "";
+  if (acao === "gerar-parcelas") {{
+    event.preventDefault();
+    gerarParcelas();
+    atualizarBotoesGerar();
+    const gridParcelas = document.getElementById("parcelas");
+    if (gridParcelas) {{
+      const checkbox = document.getElementById("confirmar-parcelas");
+      if (!checkbox) {{
+        const container = gridParcelas.closest(".panel");
+        const label = document.createElement("label");
+        label.style.marginTop = "12px";
+        label.style.display = "flex";
+        label.style.alignItems = "center";
+        label.style.gap = "8px";
+        const inp = document.createElement("input");
+        inp.type = "checkbox";
+        inp.id = "confirmar-parcelas";
+        inp.name = "confirmar-parcelas";
+        inp.addEventListener("change", (e) => {{
+          const btn = document.getElementById("btn-gerar-titulos");
+          if (btn) btn.disabled = !e.target.checked;
+        }});
+        label.appendChild(inp);
+        label.appendChild(document.createTextNode("Validei os dados das parcelas"));
+        container.appendChild(label);
+      }}
+      document.querySelectorAll("#parcelas input[name^=parcela_vencimento_]").forEach((inp) => {{
+        inp.classList.add("mask-data");
+        inp.addEventListener("blur", () => mascararData(inp));
+      }});
+      document.querySelectorAll("#parcelas input[name^=parcela_valor_]").forEach((inp) => {{
+        inp.classList.add("mask-valor");
+        inp.addEventListener("blur", () => mascararValor(inp));
+      }});
+    }}
+    return;
+  }}
+}});
+atualizarBotoesGerar();
 </script>
 """
     return app.page(
@@ -2054,7 +2142,9 @@ def handle_lancamento_post(handler, form: dict, natureza: str) -> None:
             aviso_xml = aplicar_arquivo(editor, arquivo["data"], arquivo["filename"], conn, natureza)
     erros_arquivo = editor["errors"]
     confirmado = str(form.get("confirmar_inconsistencia") or "") == "1"
-    gerar = form.get("acao") == "gerar" or confirmado
+    confirmar_parcelas = str(form.get("confirmar-parcelas") or "") == "on"
+    gerar = (form.get("acao") == "gerar" or confirmado) and confirmar_parcelas
+    mostrar_parcelas_grid = form.get("acao") == "gerar-parcelas"
     with app.connect() as conn:
         preparar_numero_automatico(conn, editor)
         if gerar and parcelas_sem_dados(editor["parcelas"]):
@@ -2661,8 +2751,8 @@ def recibos_page(conn, editor: dict, aviso: str, erro: str, resumo: dict | None)
   <label>Tipo de documento<select name="tipo_documento_id" id="tipo-documento">{opcoes(opcoes_tipo, editor.get("tipo_documento_id", ""), "REC ou PRO")}</select>{app.field_error(errors, "tipo_documento_id")}</label>
   <label class="span-2">Fornecedor<select name="pessoa_id">{opcoes(pessoas, editor.get("pessoa_id", ""), "Selecione")}</select>{app.field_error(errors, "pessoa_id")}</label>
   <label>Número<input name="numero_documento" id="numero-documento" maxlength="40" placeholder="Se vazio, usa o ID" value="{app.esc(editor.get("numero_documento", ""))}">{app.field_error(errors, "numero_documento")}</label>
-  <label>Valor total<input name="valor_total" id="valor-total" inputmode="decimal" placeholder="0,00" value="{app.esc(format_valor(editor.get("valor_total", "")) or editor.get("valor_total", ""))}">{app.field_error(errors, "valor_total")}</label>
-  <label>Emissão<input name="data_emissao" id="emissao" placeholder="dd/mm/aaaa" value="{app.esc(editor.get("data_emissao", ""))}">{app.field_error(errors, "data_emissao")}</label>
+  <label>Valor total<input name="valor_total" id="valor-total" inputmode="decimal" placeholder="0,00" value="{app.esc(format_valor(editor.get("valor_total", "")) or editor.get("valor_total", ""))}" class="mask-valor">{app.field_error(errors, "valor_total")}</label>
+  <label>Emissão<input name="data_emissao" id="emissao" placeholder="dd/mm/aaaa" value="{app.esc(editor.get("data_emissao", ""))}" class="mask-data">{app.field_error(errors, "data_emissao")}</label>
   <label>Forma<select name="forma_pagamento_id">{opcoes(formas, editor.get("forma_pagamento_id", ""), "Selecione")}</select>{app.field_error(errors, "forma_pagamento_id")}</label>
   <label>Condição<select name="condicao_pagamento_id" id="condicao">{opcoes(condicoes, editor.get("condicao_pagamento_id", ""), "Selecione")}</select>{app.field_error(errors, "condicao_pagamento_id")}</label>
   <label>Parcelas<input name="qtde_parcelas" id="qtde" inputmode="numeric" value="{app.esc(str(editor.get("qtde_parcelas", "1")))}">{app.field_error(errors, "qtde_parcelas")}</label>
