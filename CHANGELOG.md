@@ -2,6 +2,17 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.8.0 — 2026-12-04
+
+- Merge do código de produção na main: site estático completo (215+ arquivos), aplicação de contas (app.py, financeiro.py, painel.py, bancos.py) e schema do banco.
+- Serviço PostgreSQL no docker-compose para a área restrita.
+- Dockerfile do auth passou a copiar os módulos `bancos.py`, `financeiro.py` e `painel.py`.
+- Volume da pasta `public` montado no container auth para servir CSS e imagens.
+- Logout seguro com tela de confirmação e opções: encerrar sessão, voltar para o site ou cancelar.
+- "Voltar para o site" (menu lateral e tela de confirmação) encerra a sessão antes de navegar ao site público.
+- Logo e título centralizados em todos os forms de login (login, confirmação de saída e sessão encerrada).
+- Corrigido VIEWER contextvar para reutilizar o módulo app em `import app`.
+
 ## 0.7.0 — 2026-11-07
 
 - Cadastro de usuários com ID, nome, login, e-mail único e senha.
