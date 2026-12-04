@@ -593,9 +593,12 @@ def side_nav(current: str) -> str:
             f"<strong>{esc(user.get('name') or identity)}</strong>"
             f"<small>{esc(identity)}</small>"
             '<div class="account-row">'
-            '<a class="side-site" href="/" title="Ir para o site público">'
+            '<form method="post" action="/restrito/sair" class="side-site-form">'
+            '<input type="hidden" name="destino" value="site">'
+            '<button type="submit" class="side-site" title="Ir para o site público">'
             + icon("arrow-up-right")
-            + "<span>Site</span></a>"
+            + "<span>Site</span></button>"
+            "</form>"
             '<a class="link-danger side-exit" href="/restrito/sair" title="Encerrar a sessão">Sair</a>'
             "</div>"
             "</div>"
@@ -722,10 +725,13 @@ html[data-theme="dark"] {
 .login-wrap { width: min(440px, 100%); }
 .login-card {
   background: var(--white); border-radius: 18px; padding: 28px; box-shadow: var(--shadow);
+  display: flex; flex-direction: column; align-items: center; text-align: center;
 }
-.login-card h1 { margin: 12px 0 6px; font-size: 28px; }
-.login-card p { color: var(--muted); }
-.login-brand { height: 64px; width: auto; }
+.login-card h1 { margin: 12px 0 6px; font-size: 28px; text-align: center; }
+.login-card p { color: var(--muted); text-align: center; }
+.login-brand { height: 64px; width: auto; display: block; margin: 0 auto; }
+.login-card form { width: 100%; }
+.login-card .logout-actions { width: 100%; }
 .app-body form { display: grid; gap: 12px; }
 .app-body label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .app-body input, .app-body textarea, .app-body select {
@@ -754,11 +760,10 @@ html[data-theme="dark"] .app-body select:focus { background: #2c3b33; }
 }
 .app-body .logout-actions { display: grid; gap: 10px; margin-top: 4px; }
 .app-body .logout-actions form { display: block; }
-.app-body .logout-actions .primary,
-.app-body .logout-actions button.danger { text-align: center; display: block; }
+.app-body .logout-actions form button { width: 100%; }
 .app-body .logout-actions .cancel {
   text-align: center; color: var(--muted); text-decoration: none; padding: 10px 16px;
-  border: 1px solid var(--line); border-radius: 10px; font-weight: 600;
+  border: 1px solid var(--line); border-radius: 10px; font-weight: 600; width: 100%; box-sizing: border-box;
 }
 .app-body .logout-actions .cancel:hover { background: #e7f3ec; }
 html[data-theme="dark"] .app-body .logout-actions .cancel:hover { background: #24302a; }
@@ -803,7 +808,11 @@ html[data-theme="dark"] .side button.nav-toggle:hover { background: #24302a; }
 .side-site {
   display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: var(--ink);
   border-radius: 10px; padding: 8px 12px; font-weight: 600;
+  background: transparent; border: 0; cursor: pointer; font: inherit;
 }
+.app-body button.side-site { background: transparent; color: var(--ink); padding: 8px 12px; }
+.side-site-form { display: block; margin: 0 !important; }
+.side-site-form button { width: auto; white-space: nowrap; }
 .account .account-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
 .side-site:hover { background: #e7f3ec; color: var(--green-dark); }
 html[data-theme="dark"] .side-site:hover { background: #24302a; color: var(--green); }
@@ -1324,7 +1333,10 @@ def logout_confirm_page(user: dict | None = None) -> bytes:
     <form method="post" action="/restrito/sair">
       <button type="submit" class="danger">Sim, encerrar sessão</button>
     </form>
-    <a class="primary" href="/">Voltar para o site</a>
+    <form method="post" action="/restrito/sair">
+      <input type="hidden" name="destino" value="site">
+      <button type="submit" class="primary">Voltar para o site</button>
+    </form>
     <a class="cancel" href="/restrito/cadastros">Cancelar</a>
   </div>
 </section>
@@ -2628,7 +2640,7 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_login(form.get("username", ""), form.get("password", ""))
             return
         if path == "/restrito/sair":
-            self.handle_logout()
+            self.handle_logout((form.get("destino") or "").strip())
             return
         if path == PASSWORD_PATH:
             user = current_user(self)
@@ -3812,7 +3824,7 @@ class Handler(BaseHTTPRequestHandler):
             cookie=session_cookie(token, secure=not request_is_local(self)),
         )
 
-    def handle_logout(self) -> None:
+    def handle_logout(self, destino: str = "") -> None:
         self._audit_usuario = current_user(self)
         token = ""
         for part in self.headers.get("Cookie", "").split(";"):
@@ -3823,10 +3835,14 @@ class Handler(BaseHTTPRequestHandler):
             with connect() as conn:
                 conn.execute("DELETE FROM app_session WHERE id = %s", (session_id(token),))
                 conn.commit()
+        clear_cookie = session_cookie("", secure=not request_is_local(self), clear=True)
+        if destino == "site":
+            self.redirect("/", cookie=clear_cookie)
+            return
         self.send_html(
             200,
             logout_done_page(),
-            headers=[("Set-Cookie", session_cookie("", secure=not request_is_local(self), clear=True))],
+            headers=[("Set-Cookie", clear_cookie)],
         )
 
 
