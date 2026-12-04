@@ -517,6 +517,7 @@ ICONS = {
     "menu": '<path d="M4 7h16M4 12h16M4 17h16"/>',
     "clock": '<circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2"/>',
     "archive": '<path d="M4 7h16v4H4z"/><path d="M6 11v8h12v-8"/><path d="M10 15h4"/>',
+    "arrow-up-right": '<path d="M7 17 17 7"/><path d="M9 7h8v8"/>',
 }
 
 
@@ -591,7 +592,12 @@ def side_nav(current: str) -> str:
             "<span>Conectado como</span>"
             f"<strong>{esc(user.get('name') or identity)}</strong>"
             f"<small>{esc(identity)}</small>"
-            '<form method="post" action="/restrito/sair"><button type="submit" class="link-danger">Sair</button></form>'
+            '<div class="account-row">'
+            '<a class="side-site" href="/" title="Ir para o site público">'
+            + icon("arrow-up-right")
+            + "<span>Site</span></a>"
+            '<a class="link-danger side-exit" href="/restrito/sair" title="Encerrar a sessão">Sair</a>'
+            "</div>"
             "</div>"
         )
     return '<nav class="side">' + "".join(links) + "</nav>" + account
@@ -743,6 +749,19 @@ html[data-theme="dark"] .app-body select:focus { background: #2c3b33; }
   border: 0; background: var(--green); color: white; border-radius: 10px;
   padding: 12px 16px; font: inherit; font-weight: 700; cursor: pointer; text-decoration: none;
 }
+.app-body button.danger {
+  background: #c43838; color: white; width: 100%;
+}
+.app-body .logout-actions { display: grid; gap: 10px; margin-top: 4px; }
+.app-body .logout-actions form { display: block; }
+.app-body .logout-actions .primary,
+.app-body .logout-actions button.danger { text-align: center; display: block; }
+.app-body .logout-actions .cancel {
+  text-align: center; color: var(--muted); text-decoration: none; padding: 10px 16px;
+  border: 1px solid var(--line); border-radius: 10px; font-weight: 600;
+}
+.app-body .logout-actions .cancel:hover { background: #e7f3ec; }
+html[data-theme="dark"] .app-body .logout-actions .cancel:hover { background: #24302a; }
 .app-side {
   position: fixed; inset: 0 auto 0 0; width: 248px; background: #f7faf8;
   border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 18px 14px 16px;
@@ -781,6 +800,20 @@ html[data-theme="dark"] .side button.nav-toggle:hover { background: #24302a; }
 .link-danger, button.link-danger {
   background: transparent; color: #c43838; padding: 8px 0; text-align: left; font-weight: 700;
 }
+.side-site {
+  display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: var(--ink);
+  border-radius: 10px; padding: 8px 12px; font-weight: 600;
+}
+.account .account-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.side-site:hover { background: #e7f3ec; color: var(--green-dark); }
+html[data-theme="dark"] .side-site:hover { background: #24302a; color: var(--green); }
+.side-site .ico { width: 15px; height: 15px; }
+a.side-exit {
+  display: inline-flex; align-items: center; border-radius: 10px; padding: 8px 12px;
+  background: transparent; color: #c43838; font-weight: 700; text-decoration: none; white-space: nowrap;
+}
+a.side-exit:hover { background: #fdeaea; color: #a32b2b; }
+html[data-theme="dark"] a.side-exit:hover { background: #3a2323; color: #ff8a8a; }
 .app-main { margin-left: 248px; min-height: 100vh; overflow-x: hidden; }
 .app-top {
   position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px;
@@ -1270,6 +1303,48 @@ def login_form(error: str = "") -> bytes:
 </section>
 """
     return page("Entrar", body)
+
+
+def logout_confirm_page(user: dict | None = None) -> bytes:
+    identity = ""
+    if user:
+        ident = user.get("email") or user.get("username") or ""
+        identity = (
+            f"<p>Você está conectado como <strong>{esc(user.get('name') or ident)}</strong>."
+            f"<br>Deseja realmente encerrar a sessão?</p>"
+        )
+    else:
+        identity = "<p>Deseja realmente encerrar a sessão?</p>"
+    body = f"""
+<section class="login-card">
+  <img class="login-brand" src="/assets/img/logo.png" alt="Apinil cosméticos">
+  <h1>Sair da área restrita?</h1>
+  {identity}
+  <div class="logout-actions">
+    <form method="post" action="/restrito/sair">
+      <button type="submit" class="danger">Sim, encerrar sessão</button>
+    </form>
+    <a class="primary" href="/">Voltar para o site</a>
+    <a class="cancel" href="/restrito/cadastros">Cancelar</a>
+  </div>
+</section>
+"""
+    return page("Sair", body)
+
+
+def logout_done_page() -> bytes:
+    body = """
+<section class="login-card">
+  <img class="login-brand" src="/assets/img/logo.png" alt="Apinil cosméticos">
+  <h1>Sessão encerrada</h1>
+  <p>Sua sessão foi encerrada com segurança.<br>Os dados da área restrita ficam protegidos.</p>
+  <div class="logout-actions">
+    <a class="primary" href="/">Voltar para o site</a>
+    <a class="cancel" href="/restrito/login">Entrar novamente</a>
+  </div>
+</section>
+"""
+    return page("Sessão encerrada", body)
 
 
 VIEWER: contextvars.ContextVar[dict | None] = contextvars.ContextVar("viewer", default=None)
@@ -2405,6 +2480,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         user = current_user(self)
         VIEWER.set(user)
+        if path == "/restrito/sair":
+            if not user:
+                self.redirect("/restrito/login")
+                return
+            self.send_html(200, logout_confirm_page(user))
+            return
         if path == PASSWORD_PATH:
             if not user:
                 self.redirect("/restrito/login")
@@ -3742,9 +3823,10 @@ class Handler(BaseHTTPRequestHandler):
             with connect() as conn:
                 conn.execute("DELETE FROM app_session WHERE id = %s", (session_id(token),))
                 conn.commit()
-        self.redirect(
-            "/restrito/login",
-            cookie=session_cookie("", secure=not request_is_local(self), clear=True),
+        self.send_html(
+            200,
+            logout_done_page(),
+            headers=[("Set-Cookie", session_cookie("", secure=not request_is_local(self), clear=True))],
         )
 
 
@@ -3812,4 +3894,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    # Garante que `import app` em painel.py/financeiro.py reutilize ESTE módulo,
+    # em vez de recarregar app.py como um módulo separado com VIEWER próprio.
+    import sys
+    sys.modules.setdefault("app", sys.modules["__main__"])
     main()

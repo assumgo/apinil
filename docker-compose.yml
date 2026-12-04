@@ -1,4 +1,22 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: apinil-postgres
+    environment:
+      POSTGRES_USER: apinil_app
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-senha123}
+      POSTGRES_DB: apinil
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U apinil_app -d apinil"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   web:
     build: .
     image: apinil-web:local
@@ -10,11 +28,25 @@ services:
       interval: 30s
       timeout: 3s
       retries: 3
+
   auth:
     build: ./auth
     image: apinil-auth:local
-    network_mode: host
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://apinil_app:${DB_PASSWORD:-senha123}@postgres:5432/apinil
+      BIND: 0.0.0.0
+      PORT: 8090
     env_file:
       - path: .env
         required: false
+    volumes:
+      - ./public:/public:ro
+    ports:
+      - "9090:8090"
     restart: unless-stopped
+
+volumes:
+  postgres_data:
