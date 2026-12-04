@@ -1,24 +1,103 @@
-# APINIL
+# Apinil Cosméticos - Sistema Integrado
 
-Aplicação web para controle integrado de contas a pagar e a receber com sistema robusto de controle de acesso por usuários.
+**Aplicação web completa para controle integrado de contas a pagar e a receber + site estático da Apinil Indústria de Cosméticos.**
+
+---
 
 ## 📋 Sobre
 
-APINIL é uma solução completa para gestão financeira que permite:
+APINIL é uma solução completa que combina:
 
-- **Controle de Contas a Pagar** - Gerenciar despesas e obrigações financeiras
-- **Controle de Contas a Receber** - Acompanhar receitas e pagamentos esperados
-- **Controle de Acesso** - Sistema de usuários com permissões granulares
-- **Dashboard Integrado** - Visão consolidada da saúde financeira
-- **Relatórios** - Análises detalhadas e exportações
+1. **Site Estático** - Catálogo público de cosméticos (HTML estático servido por Nginx)
+2. **Área Restrita** - Sistema robusto de controle de contas a pagar e receber com:
+   - **Controle de Contas a Pagar** - Gerenciar despesas e obrigações financeiras
+   - **Controle de Contas a Receber** - Acompanhar receitas e pagamentos esperados
+   - **Controle de Acesso** - Sistema de usuários com permissões granulares
+   - **Dashboard Integrado** - Visão consolidada da saúde financeira
+   - **Relatórios** - Análises detalhadas e exportações
+
+---
+
+## 🌐 Site Estático (público)
+
+O site estático da Apinil Indústria de Cosméticos é uma republicação do conteúdo público de [apinil.com](https://www.apinil.com) em HTML puro, sem runtime do Wix.
+
+### Páginas Disponíveis
+
+- `/` - Linha Pele
+- `/about-1/` - Home com destaques
+- `/biography/` - Sobre a fábrica
+- `/catálogo/` - Catálogo de produtos
+- `/contact/` - Contato (WhatsApp ou e-mail)
+- Páginas individuais para cada produto publicado
+
+**Estrutura:**
+```
+public/
+├── index.html              # Página principal
+├── 404.html               # Página de erro
+├── assets/
+│   ├── css/site.css       # Estilos
+│   ├── js/site.js         # Scripts
+│   └── img/               # Imagens (WebP otimizadas)
+├── about-1/index.html     # Sobre nós
+├── catálogo/index.html    # Catálogo
+├── contact/index.html     # Contato
+├── biography/index.html   # Biografia
+└── [produtos]/index.html  # Páginas de produtos
+```
+
+---
+
+## 🔐 Área Restrita (aplicação Python)
+
+Sistema de contas a pagar e receber com interface web segura.
+
+### Funcionalidades
+
+**📊 Dashboard:**
+- Resumo financeiro (a pagar hoje, a receber, pago, vencidos)
+- Tabelas de pendências e últimas alterações
+- Histórico de backups
+
+**📋 Cadastros:**
+- Contas a pagar / Contas a receber
+- Recibos
+- Títulos
+- Pessoas (CPF/CNPJ)
+- Tipos de Documentos
+- Condições de Pagamentos
+- Formas de Pagamentos
+- Plano de Contas
+- Centros de Custo
+- Usuários
+
+**📈 Relatórios:**
+- Backups
+- Análises financeiras
+
+### Arquivos da Aplicação
+
+```
+auth/
+├── app.py               # Aplicação principal (Flask/FastAPI)
+├── financeiro.py        # Módulo de contas a pagar/receber
+├── painel.py            # Dashboard e interface
+├── bancos.py            # Configuração de bancos
+├── schema.sql           # Schema do banco de dados PostgreSQL
+├── requirements.txt     # Dependências Python
+└── Dockerfile          # Containerização
+```
+
+---
 
 ## 🚀 Início Rápido
 
 ### Pré-requisitos
 
-- Docker e Docker Compose instalados
+- Docker e Docker Compose v2+
 - Git
-- Acesso SSH configurado (para deploy)
+- SSH configurado (para deploy em produção)
 
 ### Instalação Local
 
@@ -30,30 +109,34 @@ cd apinil
 # Verificar as branches disponíveis
 git branch -a
 
-# (Opcional) Trocar para uma branch de desenvolvimento
-git checkout cursor/BRANCH_NAME
-
 # Iniciar com Docker Compose
 docker compose up -d
 
-# Acessar a aplicação
-# http://localhost:80
+# Acessar
+# Site: http://localhost:8080
+# Área Restrita: http://localhost:8090
 ```
 
-## 🔧 Configuração
+### Arquivos de Configuração
 
-### Variáveis de Ambiente
+**`.env.example`** - Template de variáveis de ambiente:
 
 ```bash
-# Porta web (padrão: 80)
-WEB_PORT=80
+# Banco de dados PostgreSQL
+DATABASE_URL=postgresql://apinil_app:senha@127.0.0.1:5432/apinil
 
-# Host de deploy (padrão: 104.161.32.245)
-DEPLOY_HOST=104.161.32.245
-
-# Porta SSH para deploy (padrão: 2289)
-PORT_SSH=2289
+# Aplicação
+BIND=127.0.0.1
+PORT=8090
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=sua_senha_segura
 ```
+
+Copie para `.env` e atualize os valores conforme necessário.
+
+---
+
+## 🔧 Configuração de Deploy
 
 ### GitHub Actions Secrets
 
@@ -61,60 +144,41 @@ Configure os seguintes secrets em **Settings → Secrets and variables → Actio
 
 | Secret | Descrição | Obrigatório |
 |--------|-----------|-----------|
+| `DEPLOY_HOST` | IP ou domínio do servidor (104.161.32.245) | ✅ Sim |
 | `DEPLOY_USER` | Usuário SSH com sudo sem senha | ✅ Sim |
 | `DEPLOY_SSH_KEY` | Chave privada SSH autorizada | ✅ Sim |
-| `DEPLOY_HOST` | IP do servidor (padrão: 104.161.32.245) | ❌ Não |
-
-## 📦 Deploy
+| `DEPLOY_PORT` | Porta SSH (padrão: 2289) | ❌ Não |
 
 ### Deploy Automático
 
-O repositório possui workflow GitHub Actions que permite deploy automático em duas situações:
-
-#### 1. Por Release
 ```bash
-# Criar uma release no GitHub (via interface ou CLI)
+# 1. Por Release
 gh release create v1.0.0 --target main
-```
 
-#### 2. Manualmente
-```bash
-# Acionar workflow manualmente
+# 2. Manualmente
 gh workflow run deploy.yml -f ref=main
 ```
 
-**Nota:** O deploy suporta qualquer branch ou tag do repositório.
-
 ### Deploy Manual
 
-Caso precise fazer deploy manualmente no servidor:
-
 ```bash
-ssh -i ~/.ssh/deploy_key -p 2289 \
+ssh -i ~/.ssh/apinil_deploy -p 2289 \
   -o StrictHostKeyChecking=yes \
-  deploy_user@104.161.32.245 \
-  "sudo APP_DIR=/opt/apinil PORT=80 REF=main bash"
+  apinil@104.161.32.245 \
+  "cd /opt/apinil && git pull && PORT=80 docker compose up -d --build"
 ```
+
+---
 
 ## 🌿 Branches
 
 | Branch | Descrição | Status |
 |--------|-----------|--------|
 | `main` | Branch principal - Produção | ✅ Estável |
-| `cursor/*` | Branches de desenvolvimento | 🔄 Em desenvolvimento |
+| `cursor/apinil-static-deploy-0b69` | Deploy estático | 🔄 Ativo |
+| `cursor/*` | Branches de desenvolvimento | 🔄 Diversos |
 
-### Branches de Desenvolvimento Ativas
-
-- `cursor/apinil-static-deploy-0b69` - Deploy estático
-- `cursor/cadastro-pessoa-financeiro-c6a3` - Cadastro financeiro
-- `cursor/centro-custo-cadastro-c6a3` - Gestão de centros de custo
-- `cursor/contas-pagar-plano-centro-c6a3` - Contas a pagar
-- `cursor/deploy-ssh-2289-c4c0` - Configuração SSH
-- `cursor/inicio-backup-historico-c6a3` - Backup histórico
-- `cursor/inicio-receber-ordem-c6a3` - Recebimento de ordens
-- `cursor/pessoas-pix-layout-c6a3` - Layout PIX
-- `cursor/recibos-contas-pagar-c6a3` - Recibos
-- `cursor/titulos-pesquisa-c6a3` - Pesquisa de títulos
+---
 
 ## 📁 Estrutura do Projeto
 
@@ -122,51 +186,85 @@ ssh -i ~/.ssh/deploy_key -p 2289 \
 apinil/
 ├── .github/
 │   └── workflows/
-│       └── deploy.yml              # Workflow de deploy automático
+│       ├── deploy.yml              # Workflow de deploy automático
+│       └── docker-image.yml        # Build de imagens Docker
+├── auth/                           # Aplicação Python (contas)
+│   ├── app.py
+│   ├── financeiro.py
+│   ├── painel.py
+│   ├── bancos.py
+│   ├── schema.sql
+│   ├── requirements.txt
+│   └── Dockerfile
+├── public/                         # Site estático (Nginx)
+│   ├── index.html
+│   ├── assets/
+│   └── [páginas e produtos]/
+├── scripts/
+│   └── install.sh                  # Script de instalação
 ├── deploy/
 │   └── known_hosts                 # Hosts SSH conhecidos
-├── docker-compose.yml              # Configuração Docker (futuro)
-├── .gitignore                       # Arquivos ignorados
-└── README.md                        # Este arquivo
+├── docker-compose.yml              # Orquestração dos containers
+├── Dockerfile                      # Build da imagem web (Nginx)
+├── nginx.conf                      # Configuração do Nginx
+├── .env.example                    # Template de ambiente
+├── VERSION                         # Versão atual
+├── CHANGELOG.md                    # Histórico de mudanças
+└── README.md                       # Este arquivo
 ```
+
+---
 
 ## 🔐 Segurança
 
-- ✅ Autenticação SSH com chaves
-- ✅ Controle de acesso por usuários
-- ✅ Conexão HTTPS em produção
+- ✅ Autenticação SSH com chaves ED25519
+- ✅ Controle de acesso por usuários na aplicação
+- ✅ HTTPS em produção
 - ✅ Secrets gerenciados via GitHub Actions
 - ✅ Host key verification habilitado
+- ✅ Banco de dados PostgreSQL com senha
+- ✅ Variáveis sensíveis em `.env` (não commitado)
 
-## 📝 Fluxo de Desenvolvimento
+---
+
+## 📝 Versioning
+
+- Versão atual: consulte `VERSION`
+- Histórico: `CHANGELOG.md`
+- Tags: `vX.Y.Z` correspondem a releases estáveis
+- O rodapé do site exibe a versão
+
+---
+
+## 🤝 Fluxo de Desenvolvimento
 
 ```
 1. Clone o repositório
    ↓
-2. Crie/mude para uma branch de desenvolvimento
+2. Crie/mude para uma branch de desenvolvimento (cursor/*)
    ↓
-3. Faça suas alterações
+3. Faça suas alterações (site HTML/CSS ou app Python)
    ↓
 4. Commit e push das mudanças
    ↓
 5. Crie um Pull Request para main
    ↓
-6. Após merge, criar uma release
+6. Após merge, criar uma release (v0.X.X)
    ↓
 7. Deploy automático via GitHub Actions
 ```
 
-## 🤝 Contribuindo
+---
+
+## 🛠️ Contribuindo
 
 1. Clone o repositório
-2. Crie uma branch para sua feature (`git checkout -b feature/minha-feature`)
-3. Commit suas mudanças (`git commit -m 'Adiciona minha feature'`)
-4. Push para a branch (`git push origin feature/minha-feature`)
-5. Abra um Pull Request
+2. Crie uma branch (`git checkout -b cursor/minha-feature`)
+3. Commit suas mudanças (`git commit -m 'feat: descrição'`)
+4. Push para a branch (`git push origin cursor/minha-feature`)
+5. Abra um Pull Request para `main`
 
-## 📞 Suporte
-
-Para questões sobre deploy ou configuração, consulte os secrets e variáveis no GitHub Actions.
+---
 
 ## 📄 Licença
 
@@ -174,4 +272,5 @@ Para questões sobre deploy ou configuração, consulte os secrets e variáveis 
 
 ---
 
-**Última atualização:** Dezembro 2024
+**Última atualização:** Dezembro 2024  
+**Versão do repositório:** Sincronizado com produção (104.161.32.245)

@@ -8,7 +8,7 @@ on:
       ref:
         description: Tag ou branch para publicar no servidor
         required: true
-        default: cursor/titulos-pesquisa-c6a3
+        default: main
 
 jobs:
   deploy:
@@ -19,11 +19,12 @@ jobs:
 
       - name: Conferir conexão com o servidor
         env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: |
           missing=0
-          for name in DEPLOY_USER DEPLOY_SSH_KEY; do
+          for name in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY; do
             if [ -z "${!name}" ]; then
               echo "Segredo ausente: $name"
               missing=1
@@ -31,10 +32,10 @@ jobs:
           done
           if [ "$missing" -ne 0 ]; then
             echo "Cadastre os segredos em Settings → Secrets and variables → Actions."
+            echo "DEPLOY_HOST: IP ou domínio do servidor (104.161.32.245)"
             echo "DEPLOY_USER: usuário SSH com sudo sem senha"
             echo "DEPLOY_SSH_KEY: chave privada autorizada em authorized_keys"
-            echo "DEPLOY_HOST é opcional e vale 104.161.32.245."
-            echo "A conexão SSH usa a porta 2289."
+            echo "DEPLOY_PORT é opcional e vale 2289 (porta SSH customizada)."
             echo "A variável WEB_PORT vale 80."
             exit 1
           fi
@@ -44,26 +45,24 @@ jobs:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
           REF: ${{ github.event.release.tag_name || inputs.ref }}
           WEB_PORT: ${{ vars.WEB_PORT || '80' }}
         run: |
           case "$REF" in
             ''|*[!A-Za-z0-9._/-]*) echo "Ref inválida: $REF"; exit 1 ;;
           esac
-          HOST="${DEPLOY_HOST:-104.161.32.245}"
-          PORT_SSH=2289
-          echo "SSH em ${HOST} porta ${PORT_SSH}, ref ${REF}."
+          PORT_SSH="${DEPLOY_PORT:-2289}"
+          echo "SSH em ${DEPLOY_HOST} porta ${PORT_SSH}, ref ${REF}."
           install -m 700 -d ~/.ssh
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          cp deploy/known_hosts ~/.ssh/known_hosts
-          chmod 644 ~/.ssh/known_hosts
-          ssh -i ~/.ssh/deploy_key -p "$PORT_SSH" \
-            -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+          ssh-keyscan -p "${PORT_SSH}" -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          ssh -i ~/.ssh/deploy_key -p "${PORT_SSH}" \
+            -o StrictHostKeyChecking=accept-new \
             -o IdentitiesOnly=yes \
             -o BatchMode=yes \
-            "$DEPLOY_USER@$HOST" \
+            "$DEPLOY_USER@$DEPLOY_HOST" \
             "sudo APP_DIR=/opt/apinil PORT='${WEB_PORT}' REF='${REF}' bash -s" <<'REMOTE'
           set -euo pipefail
           APP_DIR="${APP_DIR:-/opt/apinil}"
