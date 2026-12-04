@@ -2873,7 +2873,51 @@ formRecibo.addEventListener("submit", (event) => {
   if (!lista.length) return;
   event.preventDefault();
   abrirConfirmacao(lista);
-});
+}});
+// Máscaras para recibos
+function mascararData(input) {{
+  let valor = input.value.replace(/\D/g, "");
+  if (valor.length > 8) valor = valor.slice(0, 8);
+  if (valor.length <= 2) {{
+    input.value = valor;
+  }} else if (valor.length <= 4) {{
+    input.value = valor.slice(0, 2) + "/" + valor.slice(2);
+  }} else {{
+    input.value = valor.slice(0, 2) + "/" + valor.slice(2, 4) + "/" + valor.slice(4);
+  }}
+}}
+function mascararValor(input) {{
+  const original = input.value;
+  let valor = input.value.replace(/\D/g, "");
+  if (!valor) {{
+    input.value = "";
+    return;
+  }}
+  const neg = original.startsWith("-");
+  const inteiro = valor.slice(0, -2) || "0";
+  const frac = (valor.slice(-2) || "00").padStart(2, "0");
+  const formatado = (neg ? "-" : "") + parseInt(inteiro).toLocaleString("pt-BR") + "," + frac;
+  input.value = formatado;
+}}
+document.querySelectorAll(".mask-data").forEach((input) => {{
+  input.addEventListener("blur", () => mascararData(input));
+}});
+document.querySelectorAll(".mask-valor").forEach((input) => {{
+  input.addEventListener("blur", () => mascararValor(input));
+}});
+// Aplicar máscaras aos inputs de parcelas dinamicamente gerados
+const originalGerarParcelas = window.gerarParcelas;
+window.gerarParcelas = function() {{
+  originalGerarParcelas.call(this);
+  document.querySelectorAll("#parcelas input[name^=parcela_vencimento_]").forEach((inp) => {{
+    inp.classList.add("mask-data");
+    inp.addEventListener("blur", () => mascararData(inp));
+  }});
+  document.querySelectorAll("#parcelas input[name^=parcela_valor_]").forEach((inp) => {{
+    inp.classList.add("mask-valor");
+    inp.addEventListener("blur", () => mascararValor(inp));
+  }});
+}};
 </script>
 """
     body = f"""
