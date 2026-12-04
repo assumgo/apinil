@@ -190,16 +190,9 @@ def carregar_inicio(conn, dia: date | None = None) -> dict:
         """,
         (janela["dia"],),
     ).fetchone()
-    saldo = conn.execute(
-        """
-        SELECT
-            COALESCE(SUM(valor) FILTER (WHERE natureza = 'receber'), 0)
-            - COALESCE(SUM(valor) FILTER (WHERE natureza = 'pagar'), 0)
-        FROM titulo
-        WHERE vencimento BETWEEN %s AND %s
-        """,
-        (janela["mes"][0], janela["mes"][1]),
-    ).fetchone()
+    pagar_aberto = _faixa(conn, "pagar", "aberto", "vencimento", janela)
+    receber_aberto = _faixa(conn, "receber", "aberto", "vencimento", janela)
+    saldo = receber_aberto["mes"] - pagar_aberto["mes"]
     historico = conn.execute(
         """
         SELECT created_at, usuario, acao, recurso, descricao
@@ -210,15 +203,15 @@ def carregar_inicio(conn, dia: date | None = None) -> dict:
         """
     ).fetchall()
     return {
-        "pagar_aberto": _faixa(conn, "pagar", "aberto", "vencimento", janela),
-        "receber_aberto": _faixa(conn, "receber", "aberto", "vencimento", janela),
+        "pagar_aberto": pagar_aberto,
+        "receber_aberto": receber_aberto,
         "pagar_baixado": _faixa(conn, "pagar", "baixado", "data_baixa", janela),
         "receber_baixado": _faixa(conn, "receber", "baixado", "data_baixa", janela),
         "vencidos_receber": _decimal(vencidos[0]),
         "vencidos_receber_qtd": int(vencidos[1] or 0),
         "vencidos_pagar": _decimal(vencidos[2]),
         "vencidos_pagar_qtd": int(vencidos[3] or 0),
-        "saldo": _decimal(saldo[0]),
+        "saldo": saldo,
         "pagar_pendentes": _pendentes(conn, "pagar"),
         "receber_pendentes": _pendentes(conn, "receber"),
         "historico": historico,
@@ -365,7 +358,7 @@ def render_inicio(user: dict, dados: dict, params: dict | None = None) -> bytes:
     <div class="metric-label"><span>Saldo previsto</span><em>Mês corrente</em></div>
     <div class="metric-main">
       <strong class="{classe_saldo}">{app.esc(reais(saldo))}</strong>
-      <span>A receber menos a pagar, títulos que vencem neste mês, em aberto ou baixados.</span>
+      <span>A receber menos a pagar, títulos em aberto que vencem neste mês.</span>
     </div>
   </article>
 </section>
