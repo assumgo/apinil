@@ -36,7 +36,7 @@ jobs:
             echo "DEPLOY_USER: usuário SSH com sudo sem senha"
             echo "DEPLOY_SSH_KEY: chave privada autorizada em authorized_keys"
             echo "DEPLOY_PORT é opcional e vale 2289 (porta SSH customizada)."
-            echo "A variável WEB_PORT vale 80."
+            echo "A variável WEB_PORT vale 8080."
             exit 1
           fi
 
@@ -47,7 +47,7 @@ jobs:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
           REF: ${{ github.event.release.tag_name || inputs.ref }}
-          WEB_PORT: ${{ vars.WEB_PORT || '80' }}
+          WEB_PORT: ${{ vars.WEB_PORT || '8080' }}
         run: |
           case "$REF" in
             ''|*[!A-Za-z0-9._/-]*) echo "Ref inválida: $REF"; exit 1 ;;
