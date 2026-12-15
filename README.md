@@ -229,10 +229,12 @@ apinil/
 
 ## 📝 Versioning
 
-- Versão atual: consulte `VERSION`
-- Histórico: `CHANGELOG.md`
-- Tags: `vX.Y.Z` correspondem a releases estáveis
-- O rodapé do site exibe a versão
+- Versão atual: consulte `VERSION` (também replicada em `version.txt` e em `public/version.txt`).
+- Histórico: `CHANGELOG.md`.
+- Tags: `vX.Y.Z` correspondem a releases estáveis; cada release dispara o deploy automático.
+- **Rodapé do site:** lê `public/version.txt` (ex.: `0.9.18`).
+- **Área restrita:** o menu lateral exibe a versão no formato `vX.Y.Z` (ex.: `v0.9.18`), definida em `APP_VERSION` no arquivo `auth/app.py`.
+- Ao publicar uma versão, atualize os três arquivos de versão (`VERSION`, `version.txt`, `public/version.txt`), o `APP_VERSION` em `auth/app.py` e o `CHANGELOG.md`; depois crie a tag/release `vX.Y.Z`.
 
 ---
 
