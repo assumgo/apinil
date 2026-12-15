@@ -492,6 +492,8 @@ def evento_da_requisicao(pedido: dict, status: int, location: str) -> dict | Non
         return {"acao": "inclusao", "recurso": recurso, "registro_id": registro, "descricao": f"Incluiu {recurso}"}
     if aviso == "baixado":
         return {"acao": "alteracao", "recurso": "Títulos", "registro_id": "", "descricao": "Baixou títulos"}
+    if aviso == "estornado":
+        return {"acao": "alteracao", "recurso": "Títulos", "registro_id": "", "descricao": "Estornou baixa de título"}
     if aviso == "lido":
         return {
             "acao": "alteracao" if registro else "inclusao",

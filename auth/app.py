@@ -28,6 +28,7 @@ MAX_FORM_BYTES = 64 * 1024
 MAX_UPLOAD_BYTES = 4 * 1024 * 1024
 MAX_WORKERS = 8
 REQUEST_TIMEOUT = 20
+APP_VERSION = "0.9.18"
 THROTTLE_WINDOW = timedelta(minutes=15)
 LOGIN_PAIR_LIMIT = 5
 LOGIN_USER_LIMIT = 10
@@ -54,6 +55,7 @@ STATIC_TYPES = {
 
 CADASTROS = (
     ("/restrito/cadastros/pessoas", "Pessoas", "Clientes, fornecedores e demais pessoas da fábrica."),
+    ("/restrito/cadastros/empresas", "Empresas", "Empresas do grupo Apinil usadas nas operações."),
     ("/restrito/cadastros/tipos-de-documentos", "Tipos de Documentos", "Tipos usados em títulos e lançamentos."),
     ("/restrito/cadastros/condicoes-de-pagamentos", "Condições de Pagamentos", "Prazos e parcelas das negociações."),
     ("/restrito/cadastros/formas-de-pagamentos", "Formas de Pagamentos", "Meios usados para pagar e receber."),
@@ -531,6 +533,7 @@ def icon(name: str) -> str:
 
 NAV_ICONS = {
     "/restrito/cadastros/pessoas": "users",
+    "/restrito/cadastros/empresas": "bank",
     "/restrito/cadastros/tipos-de-documentos": "file",
     "/restrito/cadastros/condicoes-de-pagamentos": "calendar",
     "/restrito/cadastros/formas-de-pagamentos": "card",
@@ -603,7 +606,11 @@ def side_nav(current: str) -> str:
             "</div>"
             "</div>"
         )
-    return '<nav class="side">' + "".join(links) + "</nav>" + account
+    return (
+        '<nav class="side">' + "".join(links) + "</nav>"
+        + account
+        + f'<div class="side-version" title="Versão do sistema">v{esc(APP_VERSION)}</div>'
+    )
 
 
 def page(
@@ -642,7 +649,8 @@ def page(
         )
     action_html = ""
     if action:
-        action_html = f'<a class="primary" href="{esc(action["href"])}">{esc(action["label"])}</a>'
+        action_id = f' id="{esc(action["id"])}"' if action.get("id") else ""
+        action_html = f'<a class="primary" href="{esc(action["href"])}"{action_id}>{esc(action["label"])}</a>'
     document = f"""<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -798,6 +806,10 @@ html[data-theme="dark"] .side button.nav-toggle:hover { background: #24302a; }
 .submenu a { font-weight: 500; }
 .ico { width: 18px; height: 18px; flex: 0 0 auto; }
 .account { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--line); display: grid; gap: 2px; }
+.side-version {
+  margin-top: 10px; color: var(--muted); font-size: 11px; text-align: center;
+  letter-spacing: .06em; font-variant-numeric: tabular-nums;
+}
 .account span { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .account strong { font-size: 14px; }
 .account small { color: var(--muted); }
@@ -952,9 +964,9 @@ html[data-theme="dark"] .error { color: #ffb4b4; }
   min-height: 280px;
   max-height: 280px;
 }
-.finance-list table.grid { table-layout: fixed; }
-.finance-list table.grid th,
-.finance-list table.grid td {
+.finance-list table.contas-grid { table-layout: fixed; }
+.finance-list table.contas-grid th,
+.finance-list table.contas-grid td {
   box-sizing: border-box;
   height: 36px;
   white-space: nowrap;
@@ -962,19 +974,21 @@ html[data-theme="dark"] .error { color: #ffb4b4; }
   text-overflow: ellipsis;
   vertical-align: middle;
 }
-.finance-list table.grid th { height: 32px; }
-.finance-list table.grid th:nth-child(1),
-.finance-list table.grid td:nth-child(1) { width: 12%; }
-.finance-list table.grid th:nth-child(2),
-.finance-list table.grid td:nth-child(2) { width: 36%; }
-.finance-list table.grid th:nth-child(3),
-.finance-list table.grid td:nth-child(3) { width: 14%; }
-.finance-list table.grid th:nth-child(4),
-.finance-list table.grid td:nth-child(4) { width: 10%; }
-.finance-list table.grid th:nth-child(5),
-.finance-list table.grid td:nth-child(5) { width: 12%; }
-.finance-list table.grid th:nth-child(6),
-.finance-list table.grid td:nth-child(6) { width: 16%; }
+.finance-list table.contas-grid th { height: 32px; }
+.finance-list table.contas-grid th:nth-child(1),
+.finance-list table.contas-grid td:nth-child(1) { width: 3%; }
+.finance-list table.contas-grid th:nth-child(2),
+.finance-list table.contas-grid td:nth-child(2) { width: 6%; }
+.finance-list table.contas-grid th:nth-child(3),
+.finance-list table.contas-grid td:nth-child(3) { width: 41%; white-space: normal; overflow: visible; text-overflow: clip; }
+.finance-list table.contas-grid th:nth-child(4),
+.finance-list table.contas-grid td:nth-child(4) { width: 12%; }
+.finance-list table.contas-grid th:nth-child(5),
+.finance-list table.contas-grid td:nth-child(5) { width: 11%; }
+.finance-list table.contas-grid th:nth-child(6),
+.finance-list table.contas-grid td:nth-child(6) { width: 12%; }
+.finance-list table.contas-grid th:nth-child(7),
+.finance-list table.contas-grid td:nth-child(7) { width: 15%; }
 .finance-list .row-actions { flex-wrap: nowrap; }
 .finance-parcelas .grid-wrap { max-height: 140px; min-height: 72px; }
 .recibo-desk .finance-parcelas .grid-wrap { max-height: 220px; min-height: 88px; }
@@ -1032,7 +1046,7 @@ html[data-theme="dark"] .file-btn { background: var(--field); color: var(--ink);
 .finance-parcelas input { width: 100%; }
 .finance-desk form.pay-filters {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
+  grid-template-columns: repeat(6, minmax(0, 1fr)) auto;
   gap: 8px;
   align-items: end;
   margin: 0 0 8px;
@@ -1052,9 +1066,40 @@ a.btn-quiet, button.btn-quiet {
 }
 html[data-theme="dark"] a.btn-quiet,
 html[data-theme="dark"] button.btn-quiet { background: var(--field); color: var(--ink); border-color: #5d7a6a; }
-.finance-list tr.is-pick { cursor: pointer; }
-.finance-list tr.is-pick:hover td { background: #f3faf6; }
-html[data-theme="dark"] .finance-list tr.is-pick:hover td { background: #203128; }
+.finance-list tr.conta-row { cursor: pointer; }
+.finance-list tr.conta-row:hover td { background: #f3faf6; }
+html[data-theme="dark"] .finance-list tr.conta-row:hover td { background: #203128; }
+.expander-cell { width: 30px; text-align: center; }
+.expander { display: inline-block; font-size: 11px; color: var(--muted); transition: transform .15s ease; }
+tr.conta-row.is-open .expander { transform: rotate(90deg); }
+.parcela-row td.parcela-cell { background: #c9edda; padding: 10px 14px 12px; border-left: 5px solid var(--green); }
+html[data-theme="dark"] .parcela-row td.parcela-cell { background: #34523f; }
+.finance-list table.parcelas-sub { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.finance-list table.parcelas-sub th,
+.finance-list table.parcelas-sub td {
+  height: auto; padding: 8px 10px; border-bottom: 1px solid rgba(17, 77, 44, .25); text-align: left;
+  vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+html[data-theme="dark"] .finance-list table.parcelas-sub th,
+html[data-theme="dark"] .finance-list table.parcelas-sub td { border-bottom-color: rgba(255, 255, 255, .18); }
+.finance-list table.parcelas-sub th {
+  font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink);
+  font-weight: 700; background: rgba(17, 77, 44, .22);
+}
+html[data-theme="dark"] .finance-list table.parcelas-sub th { background: rgba(255, 255, 255, .18); }
+.finance-list table.parcelas-sub td.num,
+.finance-list table.parcelas-sub th.num { text-align: right; }
+.finance-list table.parcelas-sub tbody tr:last-child td { border-bottom: 0; }
+.finance-list table.parcelas-sub th:nth-child(1),
+.finance-list table.parcelas-sub td:nth-child(1) { width: 16%; }
+.finance-list table.parcelas-sub th:nth-child(2),
+.finance-list table.parcelas-sub td:nth-child(2) { width: 18%; }
+.finance-list table.parcelas-sub th:nth-child(3),
+.finance-list table.parcelas-sub td:nth-child(3) { width: 18%; }
+.finance-list table.parcelas-sub th:nth-child(4),
+.finance-list table.parcelas-sub td:nth-child(4) { width: 16%; }
+.finance-list table.parcelas-sub th:nth-child(5),
+.finance-list table.parcelas-sub td:nth-child(5) { width: 32%; }
 .text-link { color: var(--muted); font-weight: 600; text-decoration: none; text-align: center; }
 .banco-fields { display: grid; gap: 12px; }
 .banco-fields[hidden] { display: none; }
@@ -1072,6 +1117,8 @@ table.grid td strong { font-weight: 700; }
 table.grid tr.is-selected { background: #f3faf6; }
 html[data-theme="dark"] table.grid tr.is-selected { background: #203128; }
 .row-actions { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+table.grid td.row-actions-cell { vertical-align: middle; white-space: nowrap; }
+table.grid td.row-actions-cell .row-actions { flex-wrap: nowrap; justify-content: flex-start; }
 .row-actions a { color: var(--ink); font-weight: 700; text-decoration: none; }
 .row-actions form { display: inline; }
 .row-actions button { background: transparent; color: var(--ink); padding: 0; font-weight: 700; }
@@ -1121,7 +1168,7 @@ html[data-theme="dark"] button.link-danger { color: #ffb4b4; }
 }
 .title-filters {
   display: grid;
-  grid-template-columns: minmax(0, .9fr) minmax(0, .9fr) minmax(0, .75fr) minmax(0, 1.3fr) minmax(0, .75fr) auto;
+  grid-template-columns: minmax(0, .9fr) minmax(0, .9fr) minmax(0, .6fr) minmax(0, .6fr) minmax(0, .85fr) minmax(0, 1fr) minmax(0, .7fr) auto;
   gap: 8px 12px;
   align-items: start;
   margin: 0 0 12px;
@@ -1139,8 +1186,14 @@ html[data-theme="dark"] button.link-danger { color: #ffb4b4; }
 .eyebrow.section-gap { margin-top: 22px; }
 .pill { display: inline-block; background: #e5f6ea; color: #114d2c; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .pill.off { background: #fdecec; color: #8d2b2b; }
+.pill.warn { background: #fdf3d6; color: #8a5a00; }
 html[data-theme="dark"] .pill { background: #1b4a30; color: #d8f5e4; }
 html[data-theme="dark"] .pill.off { background: #4a2424; color: #ffd0d0; }
+html[data-theme="dark"] .pill.warn { background: #4a3a12; color: #ffe7a3; }
+dialog.modal.baixa-modal { width: min(560px, calc(100vw - 32px)); max-width: min(560px, calc(100vw - 32px)); }
+dialog.modal.baixa-modal .baixa-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+dialog.modal.baixa-modal .baixa-fields label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+dialog.modal.baixa-modal .baixa-fields input, dialog.modal.baixa-modal .baixa-fields select { width: 100%; }
 .module-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
 .module-card {
   background: var(--white); border-radius: 16px; padding: 18px; box-shadow: var(--shadow);
@@ -1163,6 +1216,78 @@ dialog.modal ul { margin: 0 0 12px; padding-left: 18px; }
 dialog.modal .dialog-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 dialog.modal .dialog-actions form { display: flex; margin: 0; }
 dialog.modal .dialog-actions button { width: auto; min-width: 120px; }
+dialog.modal.parcelas-modal { width: min(760px, calc(100vw - 32px)); max-width: min(760px, calc(100vw - 32px)); }
+dialog.modal.parcelas-modal .parcelas-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+dialog.modal.parcelas-modal .grid-wrap { max-height: 46vh; overflow: auto; margin: 8px 0; }
+dialog.modal.parcelas-modal .parcelas-grid { width: 100%; }
+dialog.modal.parcelas-modal .parcelas-grid td:first-child { width: 84px; font-weight: 700; }
+dialog.modal.parcelas-modal .parcelas-grid td, dialog.modal.parcelas-modal .parcelas-grid th { padding: 6px 8px; }
+dialog.modal.parcelas-modal input { width: 100%; }
+dialog.modal.parcelas-modal .resumo-parcelas { margin: 4px 0 0; }
+dialog.modal.parcelas-modal .resumo-parcelas.error { font-weight: 700; }
+dialog.modal.entrada-modal {
+  width: min(1200px, calc(100vw - 24px)); max-width: min(1200px, calc(100vw - 24px));
+  max-height: calc(100vh - 20px); overflow: auto; padding: 16px 20px;
+}
+dialog.modal.entrada-modal .entrada-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 8px; }
+dialog.modal.entrada-modal .entrada-head h2 { margin: 0 0 2px; font-size: 19px; }
+dialog.modal.entrada-modal .entrada-head .hint { max-width: 78ch; margin: 0; }
+.entrada-close { width: auto; padding: 6px 10px; font-size: 15px; line-height: 1; background: transparent; color: var(--muted); }
+.entrada-close:hover { background: #eef3f0; color: var(--ink); }
+html[data-theme="dark"] .entrada-close { color: #b7c9be; }
+html[data-theme="dark"] .entrada-close:hover { background: #24302a; color: #f3faf6; }
+.entrada-form { display: block; }
+.entrada-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; align-items: start; }
+.entrada-bloco {
+  border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+  display: grid; gap: 6px; align-content: start; min-width: 0;
+}
+.entrada-bloco-wide { grid-column: 1 / -1; }
+.entrada-bloco-duplo { grid-column: span 2; }
+.entrada-bloco h3 { margin: 0; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.entrada-campos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; align-items: end; }
+.entrada-campos label { gap: 3px; min-width: 0; }
+.entrada-campos .campo-wide { grid-column: 1 / -1; }
+.entrada-form input:not([type="radio"]):not([type="checkbox"]):not([type="file"]),
+.entrada-form select { width: 100%; min-width: 0; max-width: 100%; height: 34px; padding: 4px 8px; box-sizing: border-box; }
+.entrada-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.entrada-actions .hint { margin-right: auto; }
+.entrada-actions button { width: auto; min-width: 140px; }
+.entrada-actions .btn-quiet { min-width: 0; }
+.combo { position: relative; }
+.combo-input { width: 100%; }
+.combo-list {
+  position: absolute; z-index: 6; left: 0; right: 0; top: calc(100% + 4px);
+  max-height: 240px; overflow: auto; margin: 0; padding: 4px; list-style: none;
+  background: var(--white); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow);
+}
+.combo-list[hidden] { display: none; }
+.combo-opcao { padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--ink); }
+.combo-opcao:hover, .combo-opcao.is-active { background: #eef3f0; }
+.combo-opcao.is-selected { font-weight: 700; }
+.combo-vazio { color: var(--muted); }
+html[data-theme="dark"] .combo-list { border-color: #5d7a6a; }
+html[data-theme="dark"] .combo-opcao:hover,
+html[data-theme="dark"] .combo-opcao.is-active { background: #24302a; }
+.finance-origem button[disabled] { opacity: .5; cursor: not-allowed; }
+.entrada-form #btn-ler-arquivo { height: 40px; box-sizing: border-box; }
+.grid-total { font-weight: 700; color: var(--ink); white-space: nowrap; }
+.grid-total b { color: var(--green); font-variant-numeric: tabular-nums; }
+.panel-head .grid-total { font-size: 15px; font-weight: 700; color: var(--ink); }
+.panel-head .grid-total b { font-size: 22px; color: var(--green); font-variant-numeric: tabular-nums; }
+dialog.modal.sucesso-modal { width: min(420px, calc(100vw - 32px)); max-width: min(420px, calc(100vw - 32px)); text-align: center; }
+dialog.modal.sucesso-modal h2 { color: var(--green); }
+dialog.modal.sucesso-modal .dialog-actions { justify-content: center; }
+@media (max-width: 900px) {
+  .entrada-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .entrada-bloco-duplo { grid-column: 1 / -1; }
+}
+@media (max-width: 720px) {
+  .entrada-grid, .entrada-campos { grid-template-columns: 1fr; }
+  .entrada-bloco-wide, .entrada-bloco-duplo { grid-column: auto; }
+  dialog.modal.entrada-modal { padding: 14px; }
+  .entrada-actions button { flex: 1 1 auto; min-width: 0; }
+}
 .home-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin: 4px 0 12px; }
 .home-head h1 { margin: 0; font-size: 32px; }
 .home-user { text-align: right; min-width: 0; }
@@ -2589,8 +2714,10 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_usuarios_get(user)
             return
         if path in (
-            "/restrito/cadastros/pessoas", "/restrito/cadastros/pessoas/consulta", "/restrito/cep",
-            "/restrito/contas-a-pagar", "/restrito/contas-a-receber", "/restrito/recibos", "/restrito/titulos",
+            "/restrito/cadastros/pessoas", "/restrito/cadastros/pessoas/consulta",
+            "/restrito/cadastros/empresas", "/restrito/cep",
+            "/restrito/contas-a-pagar", "/restrito/contas-a-receber", "/restrito/recibos",
+            "/restrito/recibos/pdf", "/restrito/titulos",
             "/restrito/lancamentos/arquivo", "/restrito/relatorios/titulos-em-aberto",
             "/restrito/relatorios/titulos-baixados",
         ):
@@ -2707,7 +2834,7 @@ class Handler(BaseHTTPRequestHandler):
             from painel import handle_backups_post
             handle_backups_post(self, user, form)
             return
-        if path in ("/restrito/cadastros/pessoas", "/restrito/contas-a-pagar", "/restrito/contas-a-receber", "/restrito/recibos", "/restrito/titulos"):
+        if path in ("/restrito/cadastros/pessoas", "/restrito/cadastros/empresas", "/restrito/contas-a-pagar", "/restrito/contas-a-receber", "/restrito/recibos", "/restrito/titulos"):
             if not user:
                 self.redirect("/restrito/login")
                 return

@@ -7,6 +7,7 @@ import re
 import unicodedata
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta
+from io import BytesIO
 from zoneinfo import ZoneInfo
 from decimal import Decimal, InvalidOperation
 from email import message_from_bytes
@@ -18,13 +19,79 @@ from urllib.request import Request, urlopen
 import psycopg
 
 PESSOAS_PATH = "/restrito/cadastros/pessoas"
+EMPRESAS_PATH = "/restrito/cadastros/empresas"
 PAGAR_PATH = "/restrito/contas-a-pagar"
 RECEBER_PATH = "/restrito/contas-a-receber"
 RECIBOS_PATH = "/restrito/recibos"
+RECIBO_PDF_PATH = "/restrito/recibos/pdf"
 TITULOS_PATH = "/restrito/titulos"
 CONSULTA_PATH = "/restrito/cadastros/pessoas/consulta"
 CEP_PATH = "/restrito/cep"
 ARQUIVO_PATH = "/restrito/lancamentos/arquivo"
+
+COMBO_JS = r"""
+// Busca de pessoa: combobox com filtro por nome ou CNPJ/CPF.
+function semAcentoCombo(texto) {
+  return (texto || "").toString().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+function iniciarCombo(combo) {
+  const input = combo.querySelector(".combo-input");
+  const oculto = combo.querySelector("input[type=hidden]");
+  const lista = combo.querySelector(".combo-list");
+  const itens = Array.from(lista.querySelectorAll(".combo-opcao"));
+  function abrir() { lista.hidden = false; input.setAttribute("aria-expanded", "true"); }
+  function fechar() { lista.hidden = true; input.setAttribute("aria-expanded", "false"); }
+  function marcar(item) {
+    itens.forEach((opcao) => opcao.classList.toggle("is-selected", opcao === item));
+  }
+  function escolher(item) {
+    oculto.value = item.dataset.value;
+    input.value = item.dataset.value ? item.textContent : "";
+    marcar(item);
+    fechar();
+  }
+  function filtrar() {
+    const termo = semAcentoCombo(input.value).trim();
+    itens.forEach((item) => {
+      const alvo = semAcentoCombo(item.dataset.busca || item.textContent);
+      item.hidden = Boolean(termo) && !alvo.includes(termo);
+    });
+  }
+  input.addEventListener("focus", () => { filtrar(); abrir(); });
+  input.addEventListener("input", () => {
+    const exato = itens.find((item) => item.textContent === input.value);
+    oculto.value = exato ? exato.dataset.value : "";
+    itens.forEach((item) => item.classList.remove("is-active"));
+    filtrar();
+    abrir();
+  });
+  itens.forEach((item) => {
+    item.addEventListener("mousedown", (event) => { event.preventDefault(); escolher(item); input.focus(); });
+  });
+  input.addEventListener("blur", () => { setTimeout(fechar, 150); });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") { fechar(); return; }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const visiveis = itens.filter((item) => !item.hidden);
+      if (!visiveis.length) return;
+      const atual = visiveis.findIndex((item) => item.classList.contains("is-active"));
+      let proximo = event.key === "ArrowDown" ? atual + 1 : atual - 1;
+      if (proximo < 0) proximo = visiveis.length - 1;
+      if (proximo >= visiveis.length) proximo = 0;
+      visiveis.forEach((item) => item.classList.remove("is-active"));
+      visiveis[proximo].classList.add("is-active");
+      visiveis[proximo].scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (event.key === "Enter") {
+      const ativo = itens.find((item) => item.classList.contains("is-active") && !item.hidden);
+      if (ativo) { event.preventDefault(); escolher(ativo); }
+    }
+  });
+}
+document.querySelectorAll("[data-combo]").forEach(iniciarCombo);
+"""
 
 PAPEIS = (("fornecedor", "Fornecedor"), ("cliente", "Cliente"), ("ambos", "Ambos"))
 PIX_TIPOS = (
@@ -199,6 +266,15 @@ def parse_data(value: str) -> date | None:
 def format_data(value) -> str:
     if isinstance(value, datetime):
         value = value.date()
+    if isinstance(value, date):
+        return value.strftime("%d/%m/%Y")
+    parsed = parse_data(str(value or ""))
+    return parsed.strftime("%d/%m/%Y") if parsed else ""
+
+
+def format_data_hora(value) -> str:
+    if isinstance(value, datetime):
+        return value.strftime("%d/%m/%Y %H:%M")
     if isinstance(value, date):
         return value.strftime("%d/%m/%Y")
     parsed = parse_data(str(value or ""))
@@ -973,6 +1049,243 @@ def handle_pessoas_post(handler, form: dict) -> None:
     handler.redirect(f"{PESSOAS_PATH}?aviso={'alterado' if app.parse_record_id(form.get('id', '')) else 'incluido'}")
 
 
+def blank_empresa() -> dict:
+    return {
+        "id": "",
+        "tipo": "J",
+        "documento": "",
+        "nome": "",
+        "fantasia": "",
+        "errors": {},
+        "titulo": "Nova empresa",
+    }
+
+
+def empresa_from_form(form: dict) -> dict:
+    editor = blank_empresa()
+    editor["id"] = form.get("id", "").strip()
+    editor["tipo"] = "J" if form.get("tipo") == "J" else "F"
+    editor["documento"] = form.get("documento", "").strip()
+    editor["nome"] = " ".join(form.get("nome", "").split())
+    editor["fantasia"] = " ".join(form.get("fantasia", "").split())
+    editor["titulo"] = "Editar empresa" if editor["id"] else "Nova empresa"
+    return editor
+
+
+def validate_empresa(editor: dict) -> dict[str, str]:
+    errors = {}
+    digits = only_digits(editor["documento"])
+    if editor["tipo"] == "F":
+        if not valid_cpf(digits):
+            errors["documento"] = "Informe um CPF válido."
+    elif not valid_cnpj(digits):
+        errors["documento"] = "Informe um CNPJ válido."
+    if not editor["nome"]:
+        errors["nome"] = "Informe o nome ou a razão social."
+    elif len(editor["nome"]) > 160:
+        errors["nome"] = "Use no máximo 160 caracteres."
+    if len(editor["fantasia"]) > 160:
+        errors["fantasia"] = "Use no máximo 160 caracteres."
+    return errors
+
+
+def list_empresas(conn, q: str):
+    if not q:
+        return conn.execute(
+            "SELECT id, tipo, documento, nome, fantasia FROM empresa ORDER BY nome, id"
+        ).fetchall()
+    like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    return conn.execute(
+        """
+        SELECT id, tipo, documento, nome, fantasia
+        FROM empresa
+        WHERE nome ILIKE %s ESCAPE '\\' OR fantasia ILIKE %s ESCAPE '\\' OR documento ILIKE %s ESCAPE '\\'
+        ORDER BY nome, id
+        """,
+        (like, like, like),
+    ).fetchall()
+
+
+def load_empresa(conn, item_id: int) -> dict | None:
+    row = conn.execute(
+        "SELECT id, tipo, documento, nome, fantasia FROM empresa WHERE id = %s",
+        (item_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    editor = blank_empresa()
+    editor.update({
+        "id": str(row[0]),
+        "tipo": row[1] or "J",
+        "documento": row[2] or "",
+        "nome": row[3] or "",
+        "fantasia": row[4] or "",
+        "titulo": "Editar empresa",
+    })
+    return editor
+
+
+def save_empresa(conn, editor: dict) -> int:
+    app = ui()
+    item_id = app.parse_record_id(editor["id"])
+    valores = (editor["tipo"], only_digits(editor["documento"]), editor["nome"], editor["fantasia"])
+    if item_id:
+        conn.execute(
+            """
+            UPDATE empresa SET tipo = %s, documento = %s, nome = %s, fantasia = %s, updated_at = now()
+            WHERE id = %s
+            """,
+            (*valores, item_id),
+        )
+        return item_id
+    return conn.execute(
+        "INSERT INTO empresa (tipo, documento, nome, fantasia) VALUES (%s, %s, %s, %s) RETURNING id",
+        valores,
+    ).fetchone()[0]
+
+
+def empresas_page(rows, q: str, aviso: str, erro: str, editor: dict) -> bytes:
+    app = ui()
+    errors = editor.get("errors") or {}
+    tipo_f = " checked" if editor.get("tipo") != "J" else ""
+    tipo_j = " checked" if editor.get("tipo") == "J" else ""
+    nome_label = "Razão social" if editor.get("tipo") == "J" else "Nome"
+    fantasia_label = "Nome fantasia" if editor.get("tipo") == "J" else "Apelido"
+    cancel = ""
+    if editor.get("id"):
+        cancel = f'<a class="text-link" href="{app.esc(EMPRESAS_PATH + ("?q=" + q if q else ""))}">Cancelar</a>'
+    form = f"""
+<form class="record-form" method="post" action="{EMPRESAS_PATH}">
+  <input type="hidden" name="acao" value="salvar">
+  <input type="hidden" name="id" value="{app.esc(editor.get("id", ""))}">
+  <input type="hidden" name="q" value="{app.esc(q)}">
+  <div class="checkline">
+    <label><input type="radio" name="tipo" value="F"{tipo_f}> Física</label>
+    <label><input type="radio" name="tipo" value="J"{tipo_j}> Jurídica</label>
+  </div>
+  <div class="doc-row">
+    <label>CPF/CNPJ<input name="documento" value="{app.esc(editor.get("documento", ""))}" inputmode="numeric">{app.field_error(errors, "documento")}</label>
+    <button type="button" class="inline-btn" id="buscar-receita">Buscar na Receita</button>
+  </div>
+  <p class="hint" id="consulta-msg"></p>
+  <label id="label-nome">{nome_label}<input name="nome" maxlength="160" value="{app.esc(editor.get("nome", ""))}">{app.field_error(errors, "nome")}</label>
+  <label id="label-fantasia">{fantasia_label}<input name="fantasia" maxlength="160" value="{app.esc(editor.get("fantasia", ""))}">{app.field_error(errors, "fantasia")}</label>
+  <button type="submit">{"Salvar alterações" if editor.get("id") else "Criar empresa"}</button>
+  {cancel}
+</form>
+<script>
+function tipoEmpresa() {{
+  const juridica = document.querySelector('input[name="tipo"]:checked')?.value === "J";
+  document.getElementById("label-nome").childNodes[0].textContent = juridica ? "Razão social" : "Nome";
+  document.getElementById("label-fantasia").childNodes[0].textContent = juridica ? "Nome fantasia" : "Apelido";
+}}
+document.querySelectorAll('input[name="tipo"]').forEach((input) => input.addEventListener("change", tipoEmpresa));
+document.getElementById("buscar-receita").addEventListener("click", async () => {{
+  const documento = document.querySelector('[name="documento"]').value;
+  const resposta = await fetch("{CONSULTA_PATH}?documento=" + encodeURIComponent(documento));
+  const dados = await resposta.json();
+  document.getElementById("consulta-msg").textContent = dados.mensagem || "";
+  if (!dados.ok || !dados.nome) return;
+  document.querySelector('[name="documento"]').value = dados.documento || documento;
+  document.querySelector('[name="nome"]').value = dados.nome || "";
+  document.querySelector('[name="fantasia"]').value = dados.fantasia || "";
+  document.querySelector('input[name="tipo"][value="J"]').checked = true;
+  tipoEmpresa();
+}});
+</script>
+"""
+    body_rows = []
+    for item_id, tipo, documento, nome, fantasia in rows:
+        selected = " is-selected" if str(item_id) == str(editor.get("id") or "") else ""
+        body_rows.append(
+            f'<tr class="{selected.strip()}">'
+            f"<td><strong>{app.esc(format_documento(documento))}</strong><br>{'Jurídica' if tipo == 'J' else 'Física'}</td>"
+            f"<td>{app.esc(nome)}<br><span class='hint'>{app.esc(fantasia)}</span></td>"
+            f"<td>{app.row_actions(EMPRESAS_PATH, item_id, q, 'Excluir esta empresa?')}</td></tr>"
+        )
+    table = (
+        "<table class='grid'><thead><tr><th>Documento</th><th>Nome</th><th>Ações</th></tr></thead><tbody>"
+        + ("".join(body_rows) or "<tr><td colspan='3'>Nenhuma empresa cadastrada.</td></tr>")
+        + "</tbody></table>"
+    )
+    body = f"""
+<header class="page-head">
+  <p class="eyebrow">CADASTROS</p>
+  <h1>Empresas</h1>
+  <p class="lede">Empresas do grupo Apinil (física ou jurídica). A escolha da empresa é obrigatória nos recibos e nas contas a pagar e receber.</p>
+</header>
+{app.flashes_html(aviso, erro)}
+<div class="pessoa-desk">
+  <section class="panel pessoa-form"><h2>{app.esc(editor["titulo"])}</h2>{form}</section>
+  <section class="panel pessoa-lista">
+    <div class="panel-head"><h2>Empresas cadastradas</h2><span>{app.esc(app.count_label(len(rows)))}</span></div>
+    <div class="grid-wrap">{table}</div>
+  </section>
+</div>
+"""
+    return app.page(
+        "Empresas", body, logged=True, current=EMPRESAS_PATH,
+        search={"action": EMPRESAS_PATH, "q": q, "placeholder": "Nome, fantasia ou documento"},
+        action={"href": EMPRESAS_PATH + "?acao=incluir" + (f"&q={q}" if q else ""), "label": "+ Nova empresa"},
+    )
+
+
+def handle_empresas_get(handler) -> None:
+    app = ui()
+    params = handler.query()
+    q = params.get("q", "").strip()[:80]
+    aviso = {"incluido": "Empresa incluída.", "alterado": "Empresa alterada.", "excluido": "Empresa excluída."}.get(params.get("aviso", ""), "")
+    erro = {"ausente": "Registro não encontrado.", "uso": "Esta empresa está em lançamentos e não pode ser excluída."}.get(params.get("erro", ""), "")
+    editor = blank_empresa()
+    with app.connect() as conn:
+        if params.get("acao") == "editar":
+            item_id = app.parse_record_id(params.get("id", ""))
+            loaded = load_empresa(conn, item_id) if item_id else None
+            if loaded is None:
+                erro = "Registro não encontrado."
+            else:
+                editor = loaded
+        rows = list_empresas(conn, q)
+    handler.send_html(200, empresas_page(rows, q, aviso, erro, editor))
+
+
+def handle_empresas_post(handler, form: dict) -> None:
+    app = ui()
+    q = form.get("q", "").strip()[:80]
+    if form.get("acao") == "excluir":
+        item_id = app.parse_record_id(form.get("id", ""))
+        if item_id is None:
+            handler.redirect(EMPRESAS_PATH)
+            return
+        try:
+            with app.connect() as conn:
+                deleted = conn.execute("DELETE FROM empresa WHERE id = %s", (item_id,)).rowcount
+                conn.commit()
+        except psycopg.errors.ForeignKeyViolation:
+            handler.redirect(f"{EMPRESAS_PATH}?erro=uso")
+            return
+        handler.redirect(f"{EMPRESAS_PATH}?aviso=excluido" if deleted else f"{EMPRESAS_PATH}?erro=ausente")
+        return
+    editor = empresa_from_form(form)
+    editor["errors"] = validate_empresa(editor)
+    if editor["errors"]:
+        with app.connect() as conn:
+            rows = list_empresas(conn, q)
+        handler.send_html(400, empresas_page(rows, q, "", "", editor))
+        return
+    try:
+        with app.connect() as conn:
+            save_empresa(conn, editor)
+            conn.commit()
+    except psycopg.errors.UniqueViolation:
+        editor["errors"] = {"documento": "Já existe uma empresa com este CPF ou CNPJ."}
+        with app.connect() as conn:
+            rows = list_empresas(conn, q)
+        handler.send_html(400, empresas_page(rows, q, "", "", editor))
+        return
+    handler.redirect(f"{EMPRESAS_PATH}?aviso={'alterado' if app.parse_record_id(form.get('id', '')) else 'incluido'}")
+
+
 def opcoes(rows, selected: str, vazio: str) -> str:
     app = ui()
     html = [f'<option value="">{app.esc(vazio)}</option>']
@@ -981,6 +1294,34 @@ def opcoes(rows, selected: str, vazio: str) -> str:
         extra_attr = f" {extra}" if extra else ""
         html.append(f'<option value="{item_id}"{mark}{extra_attr}>{app.esc(label)}</option>')
     return "".join(html)
+
+
+def pessoa_combo(pessoas, selected: str, vazio: str, nome: str = "pessoa_id") -> str:
+    app = ui()
+    alvo = str(selected or "")
+    rotulo_atual = ""
+    itens = [
+        f'<li class="combo-opcao combo-vazio" role="option" data-value="" data-busca="">{app.esc(vazio)}</li>'
+    ]
+    for item_id, label, busca in pessoas:
+        valor = str(item_id)
+        classe = " is-selected" if valor == alvo else ""
+        marcado = ' aria-selected="true"' if valor == alvo else ""
+        if valor == alvo:
+            rotulo_atual = label
+        itens.append(
+            f'<li class="combo-opcao{classe}" role="option" data-value="{app.esc(valor)}" '
+            f'data-busca="{app.esc(busca)}"{marcado}>{app.esc(label)}</li>'
+        )
+    return (
+        '<div class="combo" data-combo>'
+        '<input type="text" class="combo-input" autocomplete="off" spellcheck="false" '
+        'role="combobox" aria-expanded="false" aria-autocomplete="list" '
+        f'placeholder="Digite o nome ou o CNPJ/CPF..." value="{app.esc(rotulo_atual)}">'
+        f'<input type="hidden" name="{app.esc(nome)}" value="{app.esc(alvo)}">'
+        f'<ul class="combo-list" role="listbox" hidden>{"".join(itens)}</ul>'
+        "</div>"
+    )
 
 
 def sem_acento(texto: str) -> str:
@@ -1038,7 +1379,11 @@ def carregar_apoio(conn, natureza: str):
     ).fetchall()
     papel = ("fornecedor", "ambos") if natureza == "pagar" else ("cliente", "ambos")
     pessoas = [
-        (item_id, f"{nome} · {format_documento(documento)}", "")
+        (
+            item_id,
+            f"{nome} · {format_documento(documento)}",
+            f"{sem_acento(nome or '')} {only_digits(documento or '')}".strip(),
+        )
         for item_id, nome, documento in conn.execute(
             """
             SELECT id, nome, documento
@@ -1067,6 +1412,7 @@ def blank_lancamento(natureza: str) -> dict:
         "situacao": "rascunho",
         "tipo_documento_id": "",
         "pessoa_id": "",
+        "empresa_id": "",
         "numero_documento": "",
         "plano_conta_id": "",
         "centro_custo_id": "",
@@ -1074,12 +1420,13 @@ def blank_lancamento(natureza: str) -> dict:
         "condicao_pagamento_id": "",
         "qtde_parcelas": "1",
         "valor_total": "",
-        "data_emissao": hoje_br(),
+        "data_emissao": "",
         "observacao": "",
         "arquivo_nome": "",
         "pessoa_documento": "",
         "pessoa_nome": "",
         "pessoa_rotulo": "",
+        "criado_em": "",
         "parcelas": [],
         "errors": {},
         "titulo": "Nova entrada",
@@ -1103,6 +1450,7 @@ def lancamento_from_form(form: dict, natureza: str) -> dict:
     editor["origem"] = form.get("origem") if form.get("origem") in ("manual", "xml", "pdf") else "manual"
     editor["tipo_documento_id"] = form.get("tipo_documento_id", "").strip()
     editor["pessoa_id"] = form.get("pessoa_id", "").strip()
+    editor["empresa_id"] = form.get("empresa_id", "").strip()
     editor["numero_documento"] = form.get("numero_documento", "").strip()
     editor["plano_conta_id"] = form.get("plano_conta_id", "").strip()
     editor["centro_custo_id"] = form.get("centro_custo_id", "").strip()
@@ -1111,7 +1459,7 @@ def lancamento_from_form(form: dict, natureza: str) -> dict:
     editor["qtde_parcelas"] = form.get("qtde_parcelas", "1").strip()
     editor["valor_total"] = form.get("valor_total", "").strip()
     editor["data_emissao"] = form.get("data_emissao", "").strip()
-    editor["observacao"] = " ".join(form.get("observacao", "").split())
+    editor["observacao"] = " ".join(form.get("observacao", "").split())[:150]
     editor["arquivo_nome"] = form.get("arquivo_nome", "").strip()
     editor["pessoa_documento"] = only_digits(form.get("pessoa_documento", ""))
     editor["pessoa_nome"] = " ".join(form.get("pessoa_nome", "").split())[:160]
@@ -1144,6 +1492,8 @@ def validate_lancamento(editor: dict) -> dict[str, str]:
     errors = {}
     if not editor["tipo_documento_id"].isdigit():
         errors["tipo_documento_id"] = "Escolha o tipo de documento."
+    if not str(editor.get("empresa_id", "")).isdigit():
+        errors["empresa_id"] = "Escolha a empresa do grupo."
     pessoa_rotulo = "fornecedor" if editor.get("natureza") == "pagar" else "cliente"
     if editor["pessoa_id"] == "__nova__":
         digits = only_digits(editor.get("pessoa_documento", ""))
@@ -1281,12 +1631,14 @@ def like_param(value: str) -> str:
 
 
 def filtros_da_busca(source: dict) -> dict:
+    empresa = (source.get("empresa") or "").strip()[:20]
     return {
         "vencimento_de": (source.get("vencimento_de") or "").strip()[:10],
         "vencimento_ate": (source.get("vencimento_ate") or "").strip()[:10],
         "numero": (source.get("numero") or "").strip()[:40],
         "valor": (source.get("valor") or "").strip()[:20],
         "pessoa": (source.get("pessoa") or "").strip()[:80],
+        "empresa": empresa if empresa.isdigit() else "",
         "q": (source.get("q") or "").strip()[:80],
         "pesquisar": "1" if str(source.get("pesquisar") or "") == "1" else "",
     }
@@ -1423,8 +1775,15 @@ def list_lancamentos(conn, natureza: str, filtros: dict):
         clauses.append("l.numero_documento ILIKE %s ESCAPE '\\'")
         params.append(like_param(filtros["numero"]))
     if filtros.get("pessoa"):
-        clauses.append("coalesce(p.nome, '') ILIKE %s ESCAPE '\\'")
-        params.append(like_param(filtros["pessoa"]))
+        if str(filtros["pessoa"]).isdigit():
+            clauses.append("l.pessoa_id = %s")
+            params.append(int(filtros["pessoa"]))
+        else:
+            clauses.append("coalesce(p.nome, '') ILIKE %s ESCAPE '\\'")
+            params.append(like_param(filtros["pessoa"]))
+    if str(filtros.get("empresa") or "").isdigit():
+        clauses.append("l.empresa_id = %s")
+        params.append(int(filtros["empresa"]))
     if filtros.get("q"):
         clauses.append(
             "(l.numero_documento ILIKE %s ESCAPE '\\' OR coalesce(p.nome, '') ILIKE %s ESCAPE '\\')"
@@ -1496,7 +1855,8 @@ def load_lancamento(conn, item_id: int, natureza: str) -> dict | None:
         """
         SELECT id, origem, situacao, tipo_documento_id, pessoa_id, numero_documento,
                forma_pagamento_id, condicao_pagamento_id, qtde_parcelas, valor_total,
-               data_emissao, observacao, arquivo_nome, plano_conta_id, centro_custo_id
+               data_emissao, observacao, arquivo_nome, plano_conta_id, centro_custo_id,
+               empresa_id, created_at
         FROM lancamento
         WHERE id = %s AND natureza = %s
         """,
@@ -1521,6 +1881,8 @@ def load_lancamento(conn, item_id: int, natureza: str) -> dict | None:
         "arquivo_nome": row[12],
         "plano_conta_id": str(row[13] or ""),
         "centro_custo_id": str(row[14] or ""),
+        "empresa_id": str(row[15] or ""),
+        "criado_em": format_data_hora(row[16]),
         "titulo": "Editar entrada",
     })
     parcelas = conn.execute(
@@ -1566,6 +1928,7 @@ def salvar_lancamento(conn, editor: dict, arquivo: dict | None, gerar: bool) -> 
         editor["numero_documento"] = proximo_numero_documento(conn, editor["prefixo_numero"])
     plano_id = ui().parse_record_id(str(editor.get("plano_conta_id") or ""))
     centro_id = ui().parse_record_id(str(editor.get("centro_custo_id") or ""))
+    empresa_id = ui().parse_record_id(str(editor.get("empresa_id") or ""))
     valores = (
         editor["natureza"], editor["origem"], "confirmado" if gerar else "rascunho",
         int(editor["tipo_documento_id"] or 0) or None,
@@ -1579,6 +1942,7 @@ def salvar_lancamento(conn, editor: dict, arquivo: dict | None, gerar: bool) -> 
         editor["observacao"],
         plano_id,
         centro_id,
+        empresa_id,
     )
     if item_id:
         conn.execute(
@@ -1587,7 +1951,7 @@ def salvar_lancamento(conn, editor: dict, arquivo: dict | None, gerar: bool) -> 
                 origem = %s, situacao = %s, tipo_documento_id = %s, pessoa_id = %s,
                 numero_documento = %s, forma_pagamento_id = %s, condicao_pagamento_id = %s,
                 qtde_parcelas = %s, valor_total = %s, data_emissao = %s, observacao = %s,
-                plano_conta_id = %s, centro_custo_id = %s, updated_at = now()
+                plano_conta_id = %s, centro_custo_id = %s, empresa_id = %s, updated_at = now()
             WHERE id = %s AND natureza = %s
             """,
             (*valores[1:], item_id, editor["natureza"]),
@@ -1598,8 +1962,8 @@ def salvar_lancamento(conn, editor: dict, arquivo: dict | None, gerar: bool) -> 
             INSERT INTO lancamento (
                 natureza, origem, situacao, tipo_documento_id, pessoa_id, numero_documento,
                 forma_pagamento_id, condicao_pagamento_id, qtde_parcelas, valor_total,
-                data_emissao, observacao, plano_conta_id, centro_custo_id
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                data_emissao, observacao, plano_conta_id, centro_custo_id, empresa_id
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING id
             """,
             valores,
@@ -1613,65 +1977,82 @@ def salvar_lancamento(conn, editor: dict, arquivo: dict | None, gerar: bool) -> 
             """,
             (arquivo["filename"][:180], arquivo.get("type") or "", arquivo["data"], item_id),
         )
-    conn.execute("DELETE FROM lancamento_parcela WHERE lancamento_id = %s", (item_id,))
-    for parcela in editor["parcelas"]:
-        conn.execute(
-            """
-            INSERT INTO lancamento_parcela (lancamento_id, numero, valor, vencimento)
-            VALUES (%s, %s, %s, %s)
-            """,
-            (
-                item_id,
-                parcela["numero"],
-                parse_valor_assinado(str(parcela["valor"])) or Decimal("0.00"),
-                parse_data(parcela["vencimento"]),
-            ),
-        )
-    if gerar:
-        conn.execute("DELETE FROM titulo WHERE lancamento_id = %s", (item_id,))
+    travado = titulos_do_lancamento(conn, item_id) > 0
+    if not travado:
+        conn.execute("DELETE FROM lancamento_parcela WHERE lancamento_id = %s", (item_id,))
         for parcela in editor["parcelas"]:
             conn.execute(
                 """
-                INSERT INTO titulo (
-                    lancamento_id, natureza, pessoa_id, numero_documento, numero_parcela, valor, vencimento,
-                    plano_conta_id, centro_custo_id
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                INSERT INTO lancamento_parcela (lancamento_id, numero, valor, vencimento)
+                VALUES (%s, %s, %s, %s)
                 """,
                 (
-                    item_id, editor["natureza"], int(editor["pessoa_id"]), editor["numero_documento"],
-                    parcela["numero"], parse_valor_assinado(str(parcela["valor"])), parse_data(parcela["vencimento"]),
-                    plano_id, centro_id,
+                    item_id,
+                    parcela["numero"],
+                    parse_valor_assinado(str(parcela["valor"])) or Decimal("0.00"),
+                    parse_data(parcela["vencimento"]),
                 ),
             )
+        if gerar:
+            for parcela in editor["parcelas"]:
+                conn.execute(
+                    """
+                    INSERT INTO titulo (
+                        lancamento_id, natureza, pessoa_id, numero_documento, numero_parcela, valor, vencimento,
+                        plano_conta_id, centro_custo_id
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        item_id, editor["natureza"], int(editor["pessoa_id"]), editor["numero_documento"],
+                        parcela["numero"], parse_valor_assinado(str(parcela["valor"])), parse_data(parcela["vencimento"]),
+                        plano_id, centro_id,
+                    ),
+                )
     return item_id
 
 
-def lancamento_page(conn, natureza: str, rows, filtros: dict, aviso: str, erro: str, editor: dict) -> bytes:
+def lancamento_page(conn, natureza: str, rows, filtros: dict, aviso: str, erro: str, editor: dict, abrir_entrada: bool = False, sucesso: bool = False) -> bytes:
     app = ui()
     path = PAGAR_PATH if natureza == "pagar" else RECEBER_PATH
     title = "Contas a pagar" if natureza == "pagar" else "Contas a receber"
     pessoa_label = "Fornecedor" if natureza == "pagar" else "Cliente"
     if natureza == "pagar":
-        lede = (
+        page_lede = (
+            "Tela para pesquisar e acompanhar as contas a pagar. "
+            "Use os filtros (vencimento, número, valor ou pessoa) e o botão “+ Nova entrada” para cadastrar."
+        )
+        modal_lede = (
             "O XML ou o PDF preenche fornecedor, número e valor. "
-            "Recibo e promissória ganham número ao gerar os títulos."
+            "A validação das parcelas aparece em uma janela antes de gerar os títulos."
         )
     else:
-        lede = "O XML ou o PDF preenche pessoa, número e valor. As parcelas nascem desses dados e ficam na grade de baixo."
+        page_lede = (
+            "Tela para pesquisar e acompanhar as contas a receber. "
+            "Use os filtros (vencimento, número, valor ou pessoa) e o botão “+ Nova entrada” para cadastrar."
+        )
+        modal_lede = (
+            "O XML ou o PDF preenche cliente, número e valor. "
+            "A validação das parcelas aparece em uma janela antes de gerar os títulos."
+        )
     tipos, pessoas, formas, condicoes = carregar_apoio(conn, natureza)
     pessoas = list(pessoas)
     if editor.get("pessoa_id") == "__nova__" and editor.get("pessoa_nome"):
         rotulo = f"{editor['pessoa_nome']} · {format_documento(editor.get('pessoa_documento', ''))}"
-        pessoas.insert(0, ("__nova__", rotulo, ""))
+        busca = f"{sem_acento(editor['pessoa_nome'])} {only_digits(editor.get('pessoa_documento', ''))}".strip()
+        pessoas.insert(0, ("__nova__", rotulo, busca))
     elif editor.get("pessoa_id") and not any(str(item[0]) == str(editor["pessoa_id"]) for item in pessoas):
-        pessoas.insert(0, (editor["pessoa_id"], editor.get("pessoa_rotulo") or "Pessoa da nota", ""))
+        rotulo = editor.get("pessoa_rotulo") or "Pessoa da nota"
+        pessoas.insert(0, (editor["pessoa_id"], rotulo, sem_acento(rotulo)))
     errors = editor.get("errors") or {}
+    editor_id = str(editor.get("id") or "")
+    travado = editor_id.isdigit() and titulos_do_lancamento(conn, int(editor_id)) > 0
     origem = editor.get("origem") or "manual"
     radios = []
     for value, label in (("manual", "Manual"), ("xml", "XML"), ("pdf", "PDF")):
         checked = " checked" if origem == value else ""
         radios.append(f'<label><input type="radio" name="origem" value="{value}"{checked}> {label}</label>')
     mostrar_grade = bool(str(editor.get("id") or "")) or bool(editor.get("inconsistencias")) or bool(errors.get("parcelas"))
+    parcelas_abertas = bool(errors.get("parcelas"))
     parcelas_html = []
     if mostrar_grade and editor.get("parcelas"):
         total_parcelas = len(editor["parcelas"])
@@ -1684,18 +2065,8 @@ def lancamento_page(conn, natureza: str, rows, filtros: dict, aviso: str, erro: 
                 f'<td><input form="entrada" name="parcela_vencimento_{numero}" value="{app.esc(str(parcela["vencimento"]))}" placeholder="dd/mm/aaaa"></td>'
                 "</tr>"
             )
-    elif mostrar_grade:
-        parcelas_html.append("<tr><td colspan='3'>Esta conta não tem parcelas.</td></tr>")
-        parcela_hint = "Ajuste valor, emissão, condição e quantidade para montar as parcelas."
     else:
-        parcela_hint = (
-            "Selecione uma conta a pagar para ver as parcelas."
-            if natureza == "pagar"
-            else "Selecione uma conta a receber para ver as parcelas."
-        )
-        parcelas_html.append(f"<tr><td colspan='3'>{parcela_hint}</td></tr>")
-    if mostrar_grade and editor.get("parcelas"):
-        parcela_hint = "Acompanham valor, emissão, condição e quantidade. Dá para ajustar uma célula antes de gerar os títulos."
+        parcelas_html.append("<tr><td colspan='3'>Clique em “Gerar parcelas” para montar e validar as parcelas.</td></tr>")
     if editor.get("arquivo_nome") and editor.get("id"):
         arquivo_link = (
             f'<a class="hint" href="{ARQUIVO_PATH}?id={app.esc(str(editor["id"]))}">'
@@ -1722,16 +2093,39 @@ def lancamento_page(conn, natureza: str, rows, filtros: dict, aviso: str, erro: 
             "SELECT id, codigo_reduzido, nome FROM centro_custo ORDER BY codigo_reduzido, id"
         )
     ]
-    classificacao = (
-        f'<label class="plano-campo">Plano de contas<select name="plano_conta_id">'
-        f'{opcoes(planos, editor.get("plano_conta_id", ""), "Selecione")}</select>'
-        f'{app.field_error(errors, "plano_conta_id")}</label>'
-        f'<label class="centro-campo">Centro de custo<select name="centro_custo_id">'
-        f'{opcoes(centros, editor.get("centro_custo_id", ""), "Selecione")}</select>'
-        f'{app.field_error(errors, "centro_custo_id")}</label>'
-    )
+    empresas = [
+        (item_id, nome, "")
+        for item_id, nome in conn.execute("SELECT id, nome FROM empresa ORDER BY nome, id")
+    ]
+    pessoas_filtro = [
+        (pid, f"{nome} · {format_documento(doc)}", f"{sem_acento(nome or '')} {only_digits(doc or '')}".strip())
+        for pid, nome, doc in conn.execute("SELECT id, nome, documento FROM pessoa ORDER BY nome, id")
+    ]
+    if travado:
+        acoes_entrada = '<span class="hint">Parcelas travadas pelos títulos gerados.</span>'
+    else:
+        acoes_entrada = '<button type="submit" name="acao" value="gerar" id="btn-gerar-parcelas">Gerar parcelas</button>'
+    if travado:
+        importar_bloco = f"""
+    <section class="entrada-bloco entrada-bloco-wide">
+      <h3>Arquivo</h3>
+      <p class="hint">Entrada travada pelos títulos gerados: não é possível importar nem reler o arquivo.</p>
+      <div class="finance-origem">{arquivo_link}</div>
+    </section>"""
+    else:
+        importar_bloco = f"""
+    <section class="entrada-bloco entrada-bloco-wide">
+      <h3>Importar arquivo (opcional)</h3>
+      <div class="finance-origem">
+        {''.join(radios)}
+        <label class="file-btn">Escolher XML ou PDF<input type="file" name="arquivo" id="arquivo" accept=".xml,.pdf,application/pdf,text/xml"></label>
+        <button type="submit" class="btn-quiet" name="acao" value="ler" id="btn-ler-arquivo" disabled>Ler arquivo</button>
+        <span class="hint" id="nome-arquivo"></span>
+        {arquivo_link}
+      </div>
+    </section>"""
     form = f"""
-<form id="entrada" class="record-form finance-form" method="post" action="{path}" enctype="multipart/form-data">
+<form id="entrada" class="entrada-form" method="post" action="{path}" enctype="multipart/form-data">
   <input type="hidden" name="id" value="{app.esc(editor.get("id", ""))}">
   <input type="hidden" name="q" value="{app.esc(filtros.get("q", ""))}">
   <input type="hidden" name="vencimento_de" value="{app.esc(filtros.get("vencimento_de", ""))}">
@@ -1739,42 +2133,77 @@ def lancamento_page(conn, natureza: str, rows, filtros: dict, aviso: str, erro: 
   <input type="hidden" name="numero" value="{app.esc(filtros.get("numero", ""))}">
   <input type="hidden" name="valor" value="{app.esc(filtros.get("valor", ""))}">
   <input type="hidden" name="pessoa" value="{app.esc(filtros.get("pessoa", ""))}">
+  <input type="hidden" name="empresa" value="{app.esc(filtros.get("empresa", ""))}">
   <input type="hidden" name="pesquisar" value="{app.esc(filtros.get("pesquisar", ""))}">
   <input type="hidden" name="arquivo_nome" value="{app.esc(editor.get("arquivo_nome", ""))}">
   <input type="hidden" name="pessoa_documento" value="{app.esc(editor.get("pessoa_documento", ""))}">
   <input type="hidden" name="pessoa_nome" value="{app.esc(editor.get("pessoa_nome", ""))}">
-  <label>Tipo de documento<select name="tipo_documento_id" id="tipo-documento">{opcoes(opcoes_tipo, editor.get("tipo_documento_id", ""), "Selecione")}</select>{app.field_error(errors, "tipo_documento_id")}</label>
-  <label class="span-2">{pessoa_label}<select name="pessoa_id">{opcoes(pessoas, editor.get("pessoa_id", ""), "Selecione")}</select>{app.field_error(errors, "pessoa_id")}</label>
-  <label>Número<input name="numero_documento" id="numero-documento" maxlength="40" value="{app.esc(editor.get("numero_documento", ""))}">{app.field_error(errors, "numero_documento")}</label>
-  <label>Valor total<input name="valor_total" id="valor-total" inputmode="decimal" placeholder="0,00" value="{app.esc(format_valor(editor.get("valor_total", "")) or editor.get("valor_total", ""))}" class="mask-valor">{app.field_error(errors, "valor_total")}</label>
-  <label>Emissão<input name="data_emissao" id="emissao" placeholder="dd/mm/aaaa" value="{app.esc(editor.get("data_emissao", ""))}" class="mask-data">{app.field_error(errors, "data_emissao")}</label>
-  <label>Forma<select name="forma_pagamento_id">{opcoes(formas, editor.get("forma_pagamento_id", ""), "Selecione")}</select>{app.field_error(errors, "forma_pagamento_id")}</label>
-  <label>Condição<select name="condicao_pagamento_id" id="condicao">{opcoes(condicoes, editor.get("condicao_pagamento_id", ""), "Selecione")}</select>{app.field_error(errors, "condicao_pagamento_id")}</label>
-  <label>Parcelas<input name="qtde_parcelas" id="qtde" inputmode="numeric" value="{app.esc(str(editor.get("qtde_parcelas", "1")))}">{app.field_error(errors, "qtde_parcelas")}</label>
-  {classificacao}
-  <label>Observação<input name="observacao" maxlength="180" value="{app.esc(editor.get("observacao", ""))}"></label>
-  <div class="campo span-2">
-    <span>Arquivo {arquivo_link}</span>
-    <div class="finance-origem">
-      {''.join(radios)}
-      <label class="file-btn">Escolher XML ou PDF<input type="file" name="arquivo" id="arquivo" accept=".xml,.pdf,application/pdf,text/xml"></label>
-      <span class="hint" id="nome-arquivo"></span>
-    </div>
+  <div class="entrada-grid">
+    {importar_bloco}
+    <section class="entrada-bloco">
+      <h3>Documento</h3>
+      <div class="entrada-campos">
+        <label class="campo-wide">Tipo de documento<select name="tipo_documento_id" id="tipo-documento">{opcoes(opcoes_tipo, editor.get("tipo_documento_id", ""), "Selecione")}</select>{app.field_error(errors, "tipo_documento_id")}</label>
+        <label>Número<input name="numero_documento" id="numero-documento" maxlength="40" value="{app.esc(editor.get("numero_documento", ""))}">{app.field_error(errors, "numero_documento")}</label>
+        <label>Emissão<input name="data_emissao" id="emissao" placeholder="dd/mm/aaaa" value="{app.esc(editor.get("data_emissao", ""))}" class="mask-data">{app.field_error(errors, "data_emissao")}</label>
+        <label class="campo-wide">Valor total<input name="valor_total" id="valor-total" inputmode="decimal" placeholder="0,00" value="{app.esc(format_valor(editor.get("valor_total", "")) or editor.get("valor_total", ""))}" class="mask-valor">{app.field_error(errors, "valor_total")}</label>
+      </div>
+    </section>
+    <section class="entrada-bloco">
+      <h3>Empresa e {app.esc(pessoa_label.lower())}</h3>
+      <div class="entrada-campos">
+        <label class="campo-wide">Empresa do grupo<select name="empresa_id">{opcoes(empresas, editor.get("empresa_id", ""), "Selecione a empresa")}</select>{app.field_error(errors, "empresa_id")}</label>
+        <label class="campo-wide">{app.esc(pessoa_label)}{pessoa_combo(pessoas, editor.get("pessoa_id", ""), "Selecione")}{app.field_error(errors, "pessoa_id")}</label>
+      </div>
+      {'' if empresas else '<p class="hint">Cadastre a empresa em Cadastros › Empresas.</p>'}
+    </section>
+    <section class="entrada-bloco">
+      <h3>Pagamento</h3>
+      <div class="entrada-campos">
+        <label>Forma<select name="forma_pagamento_id">{opcoes(formas, editor.get("forma_pagamento_id", ""), "Selecione")}</select>{app.field_error(errors, "forma_pagamento_id")}</label>
+        <label>Condição<select name="condicao_pagamento_id" id="condicao">{opcoes(condicoes, editor.get("condicao_pagamento_id", ""), "Selecione")}</select>{app.field_error(errors, "condicao_pagamento_id")}</label>
+        <label class="campo-wide">Parcelas<input name="qtde_parcelas" id="qtde" inputmode="numeric" value="{app.esc(str(editor.get("qtde_parcelas", "1")))}">{app.field_error(errors, "qtde_parcelas")}</label>
+      </div>
+    </section>
+    <section class="entrada-bloco">
+      <h3>Classificação</h3>
+      <div class="entrada-campos">
+        <label class="campo-wide">Plano de contas<select name="plano_conta_id">{opcoes(planos, editor.get("plano_conta_id", ""), "Selecione")}</select>{app.field_error(errors, "plano_conta_id")}</label>
+        <label class="campo-wide">Centro de custo<select name="centro_custo_id">{opcoes(centros, editor.get("centro_custo_id", ""), "Selecione")}</select>{app.field_error(errors, "centro_custo_id")}</label>
+      </div>
+    </section>
+    <section class="entrada-bloco entrada-bloco-duplo">
+      <h3>Observação</h3>
+      <label class="campo-wide">Até 150 caracteres<input name="observacao" maxlength="150" value="{app.esc(editor.get("observacao", ""))}"></label>
+    </section>
+  </div>
+  <div class="entrada-actions">
+    <button type="button" class="btn-quiet" id="cancelar-entrada">Cancelar</button>
+    {acoes_entrada}
   </div>
 </form>
 """
     busca_erros = erros_da_busca(filtros)
+    parcelas_mapa = parcelas_por_lancamento(conn, [item[0] for item in rows])
     body_rows = []
     for item_id, numero, situacao, valor, qtde, nome in rows:
-        selected = " is-selected" if str(item_id) == str(editor.get("id") or "") else ""
+        selecionado = str(item_id) == str(editor.get("id") or "")
+        selected = " is-selected" if selecionado else ""
         pill = "Confirmado" if situacao == "confirmado" else "Rascunho"
         href = path + "?" + query_filtros(filtros, acao="editar", id=str(item_id))
         ocultos = "".join(
             f'<input type="hidden" name="{chave}" value="{app.esc(valor_filtro)}">'
             for chave, valor_filtro in filtros.items() if valor_filtro
         )
+        parcelas_item = parcelas_mapa.get(item_id, [])
+        aberto = selecionado and bool(parcelas_item)
+        caret = (
+            f'<span class="expander" aria-hidden="true">▶</span>' if parcelas_item else ""
+        )
         body_rows.append(
-            f'<tr class="is-pick{selected}" data-href="{app.esc(href)}" title="Ver as parcelas">'
+            f'<tr class="conta-row{selected}{" is-open" if aberto else ""}" data-target="parc-{item_id}" '
+            f'title="{"Recolher as parcelas" if aberto else "Expandir as parcelas"}">'
+            f"<td class='expander-cell'>{caret}</td>"
             f"<td><strong>{app.esc(numero or '—')}</strong></td>"
             f"<td title=\"{app.esc(nome or 'Sem pessoa')}\">{app.esc(nome or 'Sem pessoa')}</td>"
             f"<td class='num'>{app.esc(format_valor(valor))}</td>"
@@ -1787,13 +2216,20 @@ def lancamento_page(conn, natureza: str, rows, filtros: dict, aviso: str, erro: 
             f'<input type="hidden" name="id" value="{item_id}">{ocultos}'
             f'<button type="submit" class="link-danger">Excluir</button></form></div></td></tr>'
         )
+        if parcelas_item:
+            body_rows.append(
+                f'<tr class="parcela-row" id="parc-{item_id}"'
+                + ("" if aberto else " hidden")
+                + f"><td colspan='7' class='parcela-cell'>{subtabela_parcelas(parcelas_item, app)}</td></tr>"
+            )
     filtro = f"""
 <form class="pay-filters" method="get" action="{path}">
   <label>Vencimento de<input name="vencimento_de" placeholder="dd/mm/aaaa" value="{app.esc(filtros.get("vencimento_de", ""))}" class="mask-data">{app.field_error(busca_erros, "vencimento_de")}</label>
   <label>Vencimento até<input name="vencimento_ate" placeholder="dd/mm/aaaa" value="{app.esc(filtros.get("vencimento_ate", ""))}" class="mask-data">{app.field_error(busca_erros, "vencimento_ate")}</label>
   <label>Número<input name="numero" value="{app.esc(filtros.get("numero", ""))}"></label>
   <label>Valor<input name="valor" inputmode="decimal" placeholder="0,00" value="{app.esc(filtros.get("valor", ""))}" class="mask-valor">{app.field_error(busca_erros, "valor")}</label>
-  <label>Pessoa<input name="pessoa" value="{app.esc(filtros.get("pessoa", ""))}"></label>
+  <label>Pessoa{pessoa_combo(pessoas_filtro, filtros.get("pessoa", ""), "Todas", "pessoa")}</label>
+  <label>Empresa<select name="empresa">{opcoes(empresas, filtros.get("empresa", ""), "Todas")}</select></label>
   <div class="pay-actions">
     <button type="submit" name="pesquisar" value="1">Pesquisar</button>
     <a class="btn-quiet" href="{path}">Limpar</a>
@@ -1805,46 +2241,87 @@ def lancamento_page(conn, natureza: str, rows, filtros: dict, aviso: str, erro: 
         if filtros.get("pesquisar") == "1"
         else "Nenhuma conta para mostrar. Pesquise para listar."
     )
+    total_valor = sum((row[3] or Decimal("0.00") for row in rows), Decimal("0.00"))
+    rotulo_contas = "1 conta" if len(rows) == 1 else f"{len(rows)} contas"
+    totalizador = (
+        f'<span class="grid-total">{app.esc(rotulo_contas)} · '
+        f'Total <b>{app.esc(format_valor(total_valor))}</b></span>'
+    )
     table = (
-        "<table class='grid'><thead><tr><th>Número</th><th>Pessoa</th><th class='num'>Valor</th><th class='num'>Parcelas</th><th>Situação</th><th>Ações</th></tr></thead><tbody>"
-        + ("".join(body_rows) or f"<tr><td colspan='6'>{vazio_lista}</td></tr>")
+        "<table class='grid contas-grid'><thead><tr><th class='expander-cell'></th><th>Nº</th><th>Pessoa</th><th class='num'>Valor</th><th class='num'>Parcelas</th><th>Situação</th><th>Ações</th></tr></thead><tbody>"
+        + ("".join(body_rows) or f"<tr><td colspan='7'>{vazio_lista}</td></tr>")
         + "</tbody></table>"
     )
-    parcelas = (
-        "<table class='grid parcelas-grid'><thead><tr><th>Parcela</th><th>Valor</th><th>Vencimento</th></tr></thead>"
-        f"<tbody id='parcelas' data-viva=\"{'1' if mostrar_grade else '0'}\">{''.join(parcelas_html)}</tbody></table>"
-    )
     dialogo = dialogo_inconsistencia(list(editor.get("inconsistencias") or []), "entrada")
+    parcelas_aberto = ' open data-aberto="1"' if parcelas_abertas else ""
+    parcelas_dialogo = f"""
+<dialog class="modal parcelas-modal" id="parcelas-dialog"{parcelas_aberto}>
+  <div class="parcelas-head">
+    <h2>Validação das parcelas</h2>
+    <p class="hint">Confira valor e vencimento de cada parcela antes de gerar os títulos.</p>
+  </div>
+  <div class="grid-wrap">
+    <table class="grid parcelas-grid">
+      <thead><tr><th>Parcela</th><th>Valor</th><th>Vencimento</th></tr></thead>
+      <tbody id="parcelas" data-viva="{'1' if mostrar_grade else '0'}">{''.join(parcelas_html)}</tbody>
+    </table>
+  </div>
+  <p class="hint resumo-parcelas" id="parcelas-resumo"></p>
+  {app.field_error(errors, "parcelas")}
+  <div class="dialog-actions">
+    <button type="button" class="btn-quiet" id="recalcular-parcelas">Recalcular</button>
+    <button type="button" class="btn-quiet" id="cancelar-parcelas">Cancelar</button>
+    <button type="button" id="confirmar-parcelas">Confirmar e gerar títulos</button>
+  </div>
+</dialog>
+"""
+    entrada_aberto = ' open data-aberto="1"' if abrir_entrada else ""
+    criado_info = (
+        f'<p class="hint">Incluído em {app.esc(editor["criado_em"])}.</p>'
+        if editor.get("criado_em") else ""
+    )
+    entrada_dialogo = f"""
+<dialog class="modal entrada-modal" id="entrada-dialog"{entrada_aberto}>
+  <div class="entrada-head">
+    <div>
+      <h2>{app.esc(editor["titulo"])}</h2>
+      <p class="hint">{app.esc(modal_lede)}</p>
+      {criado_info}
+    </div>
+    <button type="button" class="icon-btn entrada-close" id="fechar-entrada" aria-label="Fechar">✕</button>
+  </div>
+  {app.flashes_html(aviso, erro)}
+  {form}
+</dialog>
+"""
+    sucesso_dialogo = ""
+    if sucesso:
+        sucesso_dialogo = """
+<dialog class="modal sucesso-modal" id="sucesso-dialog" open data-aberto="1">
+  <h2>Títulos gerados com sucesso</h2>
+  <p>Os títulos foram gerados. Feche esta janela para iniciar uma nova entrada.</p>
+  <div class="dialog-actions">
+    <button type="button" id="fechar-sucesso">Nova entrada</button>
+  </div>
+</dialog>
+"""
     body = f"""
 <div class="finance-desk">
 <header class="page-head">
   <p class="eyebrow">FINANCEIRO</p>
   <h1>{app.esc(title)}</h1>
-  <p class="lede">{app.esc(lede)}</p>
+  <p class="lede">{app.esc(page_lede)}</p>
 </header>
-<section class="panel finance-entry">
-  <div class="panel-head"><h2>{app.esc(editor["titulo"])}</h2>
-    <div class="form-actions">
-      <button form="entrada" type="submit" name="acao" value="ler">Ler arquivo</button>
-      <button form="entrada" type="submit" name="acao" value="gerar-parcelas" id="btn-gerar-parcelas">Gerar parcelas</button>
-      <button form="entrada" type="submit" name="acao" value="gerar" id="btn-gerar-titulos" disabled style="display:none;">Gerar títulos</button>
-    </div>
-  </div>
-  {app.flashes_html(aviso, erro)}
-  {form}
-</section>
 <section class="panel finance-list">
-  <div class="panel-head"><h2>{app.esc(title)}</h2><span>{app.esc(app.count_label(len(rows)))}</span></div>
+  <div class="panel-head"><h2>{app.esc(title)}</h2>{totalizador}</div>
   {filtro}
   <div class="grid-wrap">{table}</div>
 </section>
-<section class="panel finance-parcelas">
-  <div class="panel-head"><h2>Parcelas</h2><span class="hint">{app.esc(parcela_hint)}</span></div>
-  <div class="grid-wrap">{parcelas}</div>
-  {app.field_error(errors, "parcelas")}
-</section>
 </div>
+{entrada_dialogo}
+{sucesso_dialogo}
 {dialogo}
+{parcelas_dialogo}
 <script>
 function dataBR(texto) {{
   const m = /^(\\d{{2}})\\/(\\d{{2}})\\/(\\d{{4}})$/.exec((texto || "").trim());
@@ -1896,18 +2373,6 @@ function gerarParcelas() {{
       "<tr><td>" + numero + "/" + qtde + "</td><td><input form=\\"entrada\\" name=\\"parcela_valor_" + numero + "\\" value=\\"" + valor + "\\" inputmode=\\"decimal\\"></td><td><input form=\\"entrada\\" name=\\"parcela_vencimento_" + numero + "\\" value=\\"" + vencimento + "\\" placeholder=\\"dd/mm/aaaa\\"></td></tr>");
   }}
 }}
-const gradeViva = document.getElementById("parcelas").dataset.viva === "1";
-document.getElementById("condicao").addEventListener("change", (event) => {{
-  const option = event.target.selectedOptions[0];
-  if (option && option.dataset.qtde) document.getElementById("qtde").value = option.dataset.qtde;
-  if (gradeViva) gerarParcelas();
-}});
-if (gradeViva) {{
-  ["qtde", "valor-total", "emissao"].forEach((id) => {{
-    document.getElementById(id).addEventListener("change", gerarParcelas);
-    document.getElementById(id).addEventListener("input", gerarParcelas);
-  }});
-}}
 const tipoDoc = document.getElementById("tipo-documento");
 const numeroDoc = document.getElementById("numero-documento");
 function atualizarNumero() {{
@@ -1919,105 +2384,63 @@ if (tipoDoc) {{
   tipoDoc.addEventListener("change", atualizarNumero);
   atualizarNumero();
 }}
-document.getElementById("arquivo").addEventListener("change", (event) => {{
-  const file = event.target.files && event.target.files[0];
-  document.getElementById("nome-arquivo").textContent = file ? file.name : "";
-  if (!file) return;
-  const nome = file.name.toLowerCase();
-  const origem = nome.endsWith(".pdf") ? "pdf" : (nome.endsWith(".xml") ? "xml" : "");
-  if (origem) document.querySelector('input[name="origem"][value="' + origem + '"]').checked = true;
+document.getElementById("condicao").addEventListener("change", (event) => {{
+  const option = event.target.selectedOptions[0];
+  if (option && option.dataset.qtde) document.getElementById("qtde").value = option.dataset.qtde;
 }});
-document.querySelectorAll("tr[data-href]").forEach((row) => {{
-  row.addEventListener("click", (event) => {{
-    if (event.target.closest("a, button, form, input")) return;
-    window.location = row.dataset.href;
+const arquivoInput = document.getElementById("arquivo");
+const btnLerArquivo = document.getElementById("btn-ler-arquivo");
+function sincronizarLerArquivo() {{
+  if (btnLerArquivo) btnLerArquivo.disabled = !(arquivoInput && arquivoInput.files && arquivoInput.files.length);
+}}
+if (arquivoInput) {{
+  arquivoInput.addEventListener("change", (event) => {{
+    const file = event.target.files && event.target.files[0];
+    const rotulo = document.getElementById("nome-arquivo");
+    if (rotulo) rotulo.textContent = file ? file.name : "";
+    if (file) {{
+      const nome = file.name.toLowerCase();
+      const origem = nome.endsWith(".pdf") ? "pdf" : (nome.endsWith(".xml") ? "xml" : "");
+      if (origem) {{
+        const radio = document.querySelector('input[name="origem"][value="' + origem + '"]');
+        if (radio) radio.checked = true;
+      }}
+    }}
+    sincronizarLerArquivo();
   }});
-}});
-const formEntrada = document.getElementById("entrada");
-const dialogoGravar = document.getElementById("confirma-gravar");
-function problemasDoFormulario() {{
-  const lista = [];
-  if (parseValor(document.getElementById("valor-total").value) < 0) lista.push("O valor total está negativo.");
-  let parcelaNegativa = false;
-  let vencido = false;
-  const hoje = new Date();
-  hoje.setHours(12, 0, 0, 0);
-  document.querySelectorAll("#parcelas input[name^=parcela_valor_]").forEach((input) => {{
-    if (parseValor(input.value) < 0) parcelaNegativa = true;
-  }});
-  document.querySelectorAll("#parcelas input[name^=parcela_vencimento_]").forEach((input) => {{
-    const data = dataBR(input.value);
-    if (data && data < hoje) vencido = true;
-  }});
-  if (parcelaNegativa) lista.push("Há parcela com valor negativo.");
-  if (vencido) lista.push("Há vencimento anterior à data de hoje.");
-  return lista;
 }}
-if (dialogoGravar && dialogoGravar.dataset.aberto === "1") {{
-  try {{
-    if (dialogoGravar.open) dialogoGravar.close();
-    dialogoGravar.showModal();
-  }} catch (erro) {{}}
-}}
-formEntrada.addEventListener("input", () => {{
-  const campo = formEntrada.querySelector("[name=confirmar_inconsistencia]");
-  if (campo) campo.value = "";
-}});
-function abrirConfirmacao(lista) {{
-  if (!dialogoGravar) return;
-  const ul = dialogoGravar.querySelector("ul");
-  if (ul) {{
-    ul.innerHTML = lista.map((item) => "<li>" + String(item).replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</li>").join("");
-  }}
-  if (!dialogoGravar.open) dialogoGravar.showModal();
-}}
-formEntrada.addEventListener("submit", (event) => {{
-  const acao = event.submitter ? event.submitter.value : "";
-  if (acao !== "gerar") return;
-  if (!document.querySelector("#parcelas input[name^=parcela_valor_]")) return;
-  const lista = problemasDoFormulario();
-  if (!lista.length) return;
-  event.preventDefault();
-  abrirConfirmacao(lista);
-}});
-// NOVAS FUNCIONALIDADES: máscaras e grid de parcelas
-function atualizarBotoesGerar() {{
-  const btnGerarParcelas = document.getElementById("btn-gerar-parcelas");
-  const btnGerarTitulos = document.getElementById("btn-gerar-titulos");
-  if (!btnGerarTitulos) return;
-  const temParcelas = !!document.querySelector("#parcelas input[name^=parcela_valor_]");
-  if (temParcelas) {{
-    btnGerarParcelas.style.display = "none";
-    btnGerarTitulos.style.display = "inline-block";
-    btnGerarTitulos.disabled = true;
-  }} else {{
-    btnGerarParcelas.style.display = "inline-block";
-    btnGerarTitulos.style.display = "none";
-  }}
-}}
+sincronizarLerArquivo();
 function mascararData(input) {{
-  let valor = input.value.replace(/\D/g, "");
+  let valor = input.value.replace(/\\D/g, "");
   if (valor.length > 8) valor = valor.slice(0, 8);
   if (valor.length <= 2) {{
     input.value = valor;
   }} else if (valor.length <= 4) {{
     input.value = valor.slice(0, 2) + "/" + valor.slice(2);
   }} else {{
-    input.value = valor.slice(0, 2) + "/" + valor.slice(2, 4) + "/" + valor.slice(4);
+    let ano = valor.slice(4);
+    if (ano.length === 2) ano = "20" + ano;
+    input.value = valor.slice(0, 2) + "/" + valor.slice(2, 4) + "/" + ano;
   }}
 }}
 function mascararValor(input) {{
-  const original = input.value;
-  let valor = input.value.replace(/\D/g, "");
-  if (!valor) {{
+  const original = input.value.trim();
+  if (!original) {{
     input.value = "";
     return;
   }}
   const neg = original.startsWith("-");
-  const inteiro = valor.slice(0, -2) || "0";
-  const frac = (valor.slice(-2) || "00").padStart(2, "0");
-  const formatado = (neg ? "-" : "") + parseInt(inteiro).toLocaleString("pt-BR") + "," + frac;
-  input.value = formatado;
+  const corpo = original.replace(/^-/, "");
+  if (corpo.includes(",")) {{
+    const partes = corpo.split(",");
+    const inteiro = partes[0].replace(/\\D/g, "") || "0";
+    const decimal = (partes[1] || "").replace(/\\D/g, "").slice(0, 2).padEnd(2, "0");
+    input.value = (neg ? "-" : "") + parseInt(inteiro, 10).toLocaleString("pt-BR") + "," + decimal;
+  }} else {{
+    const inteiro = corpo.replace(/\\D/g, "");
+    if (!inteiro) {{ input.value = ""; return; }}
+    input.value = (neg ? "-" : "") + parseInt(inteiro, 10).toLocaleString("pt-BR") + ",00";
+  }}
 }}
 document.querySelectorAll(".mask-data").forEach((input) => {{
   input.addEventListener("blur", () => mascararData(input));
@@ -2025,53 +2448,177 @@ document.querySelectorAll(".mask-data").forEach((input) => {{
 document.querySelectorAll(".mask-valor").forEach((input) => {{
   input.addEventListener("blur", () => mascararValor(input));
 }});
-// Interceptar submit do formulário para "gerar-parcelas"
-formEntrada.addEventListener("submit", (event) => {{
-  const acao = event.submitter ? event.submitter.value : "";
-  if (acao === "gerar-parcelas") {{
-    event.preventDefault();
-    gerarParcelas();
-    atualizarBotoesGerar();
-    const gridParcelas = document.getElementById("parcelas");
-    if (gridParcelas) {{
-      const checkbox = document.getElementById("confirmar-parcelas");
-      if (!checkbox) {{
-        const container = gridParcelas.closest(".panel");
-        const label = document.createElement("label");
-        label.style.marginTop = "12px";
-        label.style.display = "flex";
-        label.style.alignItems = "center";
-        label.style.gap = "8px";
-        const inp = document.createElement("input");
-        inp.type = "checkbox";
-        inp.id = "confirmar-parcelas";
-        inp.name = "confirmar-parcelas";
-        inp.addEventListener("change", (e) => {{
-          const btn = document.getElementById("btn-gerar-titulos");
-          if (btn) btn.disabled = !e.target.checked;
-        }});
-        label.appendChild(inp);
-        label.appendChild(document.createTextNode("Validei os dados das parcelas"));
-        container.appendChild(label);
-      }}
-      document.querySelectorAll("#parcelas input[name^=parcela_vencimento_]").forEach((inp) => {{
-        inp.classList.add("mask-data");
-        inp.addEventListener("blur", () => mascararData(inp));
-      }});
-      document.querySelectorAll("#parcelas input[name^=parcela_valor_]").forEach((inp) => {{
-        inp.classList.add("mask-valor");
-        inp.addEventListener("blur", () => mascararValor(inp));
-      }});
-    }}
+// Linhas expansíveis: mostra/recolhe as parcelas da conta.
+document.querySelectorAll("tr.conta-row").forEach((row) => {{
+  row.addEventListener("click", (event) => {{
+    if (event.target.closest("a, button, form, input")) return;
+    const alvo = document.getElementById(row.dataset.target);
+    if (!alvo) return;
+    const recolhido = alvo.hasAttribute("hidden");
+    if (recolhido) alvo.removeAttribute("hidden");
+    else alvo.setAttribute("hidden", "");
+    row.classList.toggle("is-open", recolhido);
+  }});
+}});
+// Popup de validação das parcelas: abre antes de gerar os títulos.
+const formEntrada = document.getElementById("entrada");
+const dialogoParcelas = document.getElementById("parcelas-dialog");
+const btnGerarParcelas = document.getElementById("btn-gerar-parcelas");
+let parcelasValidadas = false;
+function inputsParcelas() {{
+  return Array.from(document.querySelectorAll("#parcelas input[name^=parcela_valor_]"));
+}}
+function vencimentoDaLinha(input) {{
+  const linha = input.closest("tr");
+  return linha ? linha.querySelector("input[name^=parcela_vencimento_]") : null;
+}}
+function aplicarMascarasParcelas() {{
+  document.querySelectorAll("#parcelas input[name^=parcela_vencimento_]").forEach((inp) => {{
+    if (inp.dataset.mask === "1") return;
+    inp.dataset.mask = "1";
+    inp.addEventListener("blur", () => mascararData(inp));
+  }});
+  document.querySelectorAll("#parcelas input[name^=parcela_valor_]").forEach((inp) => {{
+    if (inp.dataset.mask === "1") return;
+    inp.dataset.mask = "1";
+    inp.addEventListener("blur", () => mascararValor(inp));
+  }});
+}}
+function resumoParcelas() {{
+  const alvo = document.getElementById("parcelas-resumo");
+  if (!alvo) return;
+  const linhas = inputsParcelas();
+  let soma = 0;
+  linhas.forEach((inp) => {{ soma += parseValor(inp.value); }});
+  const total = parseValor(document.getElementById("valor-total").value);
+  alvo.textContent = linhas.length + (linhas.length === 1 ? " parcela" : " parcelas") +
+    " · soma " + formatValor(Math.round(soma * 100)) + " / total " + formatValor(Math.round(total * 100));
+  alvo.classList.toggle("error", linhas.length > 0 && Math.abs(soma - total) > 0.005);
+}}
+function abrirValidacaoParcelas() {{
+  if (!inputsParcelas().length) gerarParcelas();
+  aplicarMascarasParcelas();
+  resumoParcelas();
+  if (dialogoParcelas && !dialogoParcelas.open) {{
+    try {{ dialogoParcelas.showModal(); }} catch (erro) {{ dialogoParcelas.setAttribute("open", ""); }}
+  }}
+}}
+function confirmarParcelas() {{
+  const linhas = inputsParcelas();
+  if (!linhas.length) {{ alert("Gere as parcelas antes de confirmar."); return; }}
+  let soma = 0;
+  let faltando = false;
+  linhas.forEach((inp) => {{
+    const venc = vencimentoDaLinha(inp);
+    if (!inp.value.trim() || !venc || !venc.value.trim()) faltando = true;
+    soma += parseValor(inp.value);
+  }});
+  const total = parseValor(document.getElementById("valor-total").value);
+  if (faltando) {{ alert("Informe valor e vencimento em todas as parcelas."); return; }}
+  if (Math.abs(soma - total) > 0.005) {{
+    alert("A soma das parcelas (" + formatValor(Math.round(soma * 100)) + ") precisa ser igual ao valor total (" + formatValor(Math.round(total * 100)) + ").");
     return;
   }}
+  parcelasValidadas = true;
+  if (dialogoParcelas) dialogoParcelas.close();
+  if (btnGerarParcelas) {{
+    if (typeof formEntrada.requestSubmit === "function") formEntrada.requestSubmit(btnGerarParcelas);
+    else btnGerarParcelas.click();
+  }}
+}}
+if (dialogoParcelas) {{
+  const btnRecalcular = document.getElementById("recalcular-parcelas");
+  const btnCancelar = document.getElementById("cancelar-parcelas");
+  const btnConfirmar = document.getElementById("confirmar-parcelas");
+  if (btnRecalcular) btnRecalcular.addEventListener("click", () => {{ gerarParcelas(); aplicarMascarasParcelas(); resumoParcelas(); }});
+  if (btnCancelar) btnCancelar.addEventListener("click", () => dialogoParcelas.close());
+  if (btnConfirmar) btnConfirmar.addEventListener("click", confirmarParcelas);
+  const grade = document.getElementById("parcelas");
+  if (grade) {{
+    grade.addEventListener("input", resumoParcelas);
+    grade.addEventListener("change", resumoParcelas);
+  }}
+  aplicarMascarasParcelas();
+  resumoParcelas();
+  if (dialogoParcelas.dataset.aberto === "1") {{
+    try {{ if (dialogoParcelas.open) dialogoParcelas.close(); dialogoParcelas.showModal(); }} catch (erro) {{}}
+  }}
+}}
+formEntrada.addEventListener("submit", (event) => {{
+  const acao = event.submitter ? event.submitter.value : "";
+  if (acao !== "gerar") return;
+  if (parcelasValidadas) {{ parcelasValidadas = false; return; }}
+  event.preventDefault();
+  abrirValidacaoParcelas();
 }});
-atualizarBotoesGerar();
+// Confirmação de dados fora do usual (retorno do servidor).
+const dialogoGravar = document.getElementById("confirma-gravar");
+if (dialogoGravar && dialogoGravar.dataset.aberto === "1") {{
+  try {{ if (dialogoGravar.open) dialogoGravar.close(); dialogoGravar.showModal(); }} catch (erro) {{}}
+}}
+formEntrada.addEventListener("input", () => {{
+  const campo = formEntrada.querySelector("[name=confirmar_inconsistencia]");
+  if (campo) campo.value = "";
+}});
+// Janela de entrada: abre no "+ Nova entrada" e ao editar; fecha no Cancelar/✕.
+const dialogEntrada = document.getElementById("entrada-dialog");
+function abrirEntrada() {{
+  if (!dialogEntrada || dialogEntrada.open) return;
+  try {{ dialogEntrada.showModal(); }} catch (erro) {{ dialogEntrada.setAttribute("open", ""); }}
+}}
+function fecharEntrada() {{
+  if (dialogEntrada && dialogEntrada.open) {{
+    try {{ dialogEntrada.close(); }} catch (erro) {{ dialogEntrada.removeAttribute("open"); }}
+  }}
+  const url = new URL(window.location.href);
+  if (url.searchParams.has("acao") || url.searchParams.has("id")) {{
+    url.searchParams.delete("acao");
+    url.searchParams.delete("id");
+    history.replaceState(null, "", url.pathname + (url.search ? url.search : ""));
+  }}
+}}
+if (dialogEntrada) {{
+  const btnFechar = document.getElementById("fechar-entrada");
+  const btnCancelar = document.getElementById("cancelar-entrada");
+  if (btnFechar) btnFechar.addEventListener("click", fecharEntrada);
+  if (btnCancelar) btnCancelar.addEventListener("click", fecharEntrada);
+  dialogEntrada.addEventListener("cancel", (event) => {{ event.preventDefault(); fecharEntrada(); }});
+  if (dialogEntrada.dataset.aberto === "1") {{
+    try {{ if (dialogEntrada.open) dialogEntrada.close(); dialogEntrada.showModal(); }} catch (erro) {{}}
+  }}
+  const btnNova = document.getElementById("btn-nova-entrada");
+  if (btnNova) btnNova.addEventListener("click", (event) => {{
+    const campoId = formEntrada.querySelector("[name=id]");
+    if (campoId && !campoId.value) {{ event.preventDefault(); abrirEntrada(); }}
+  }});
+}}
+// Popup de sucesso: apos gerar os titulos, fecha e volta para a nova entrada (zerada).
+const dialogoSucesso = document.getElementById("sucesso-dialog");
+function fecharSucesso() {{
+  if (dialogoSucesso && dialogoSucesso.open) {{
+    try {{ dialogoSucesso.close(); }} catch (erro) {{ dialogoSucesso.removeAttribute("open"); }}
+  }}
+  const url = new URL(window.location.href);
+  if (url.searchParams.has("sucesso")) {{
+    url.searchParams.delete("sucesso");
+    history.replaceState(null, "", url.pathname + (url.search ? url.search : ""));
+  }}
+}}
+if (dialogoSucesso) {{
+  const btnSucesso = document.getElementById("fechar-sucesso");
+  if (btnSucesso) btnSucesso.addEventListener("click", fecharSucesso);
+  dialogoSucesso.addEventListener("cancel", (event) => {{ event.preventDefault(); fecharSucesso(); }});
+  if (dialogoSucesso.dataset.aberto === "1") {{
+    try {{ if (dialogoSucesso.open) dialogoSucesso.close(); dialogoSucesso.showModal(); }} catch (erro) {{}}
+  }}
+}}
+// Busca de pessoa: combobox com filtro por nome ou CNPJ/CPF.
+{COMBO_JS}
 </script>
 """
     return app.page(
         title, body, logged=True, current=path,
-        action={"href": path + "?" + query_filtros(filtros, acao="incluir"), "label": "+ Nova entrada"},
+        action={"href": path + "?" + query_filtros(filtros, acao="incluir"), "label": "+ Nova entrada", "id": "btn-nova-entrada"},
     )
 
 
@@ -2089,6 +2636,8 @@ def handle_lancamento_get(handler, natureza: str) -> None:
     }.get(params.get("aviso", ""), "")
     erro = {"ausente": "Registro não encontrado."}.get(params.get("erro", ""), "")
     editor = blank_lancamento(natureza)
+    abrir_entrada = params.get("acao") == "incluir"
+    sucesso = params.get("sucesso") == "1"
     with app.connect() as conn:
         if params.get("acao") == "editar":
             item_id = app.parse_record_id(params.get("id", ""))
@@ -2097,8 +2646,9 @@ def handle_lancamento_get(handler, natureza: str) -> None:
                 erro = "Registro não encontrado."
             else:
                 editor = loaded
+                abrir_entrada = True
         rows = lancamentos_visiveis(conn, natureza, filtros)
-        payload = lancamento_page(conn, natureza, rows, filtros, aviso, erro, editor)
+        payload = lancamento_page(conn, natureza, rows, filtros, aviso, erro, editor, abrir_entrada, sucesso)
     handler.send_html(200, payload)
 
 
@@ -2142,9 +2692,7 @@ def handle_lancamento_post(handler, form: dict, natureza: str) -> None:
             aviso_xml = aplicar_arquivo(editor, arquivo["data"], arquivo["filename"], conn, natureza)
     erros_arquivo = editor["errors"]
     confirmado = str(form.get("confirmar_inconsistencia") or "") == "1"
-    confirmar_parcelas = str(form.get("confirmar-parcelas") or "") == "on"
-    gerar = (form.get("acao") == "gerar" or confirmado) and confirmar_parcelas
-    mostrar_parcelas_grid = form.get("acao") == "gerar-parcelas"
+    gerar = form.get("acao") == "gerar" or confirmado
     with app.connect() as conn:
         preparar_numero_automatico(conn, editor)
         if gerar and parcelas_sem_dados(editor["parcelas"]):
@@ -2171,7 +2719,7 @@ def handle_lancamento_post(handler, form: dict, natureza: str) -> None:
             editor["errors"]["pessoa_id"] = aviso_xml
         with app.connect() as conn:
             rows = lancamentos_visiveis(conn, natureza, filtros)
-            payload = lancamento_page(conn, natureza, rows, filtros, "", aviso_xml, editor)
+            payload = lancamento_page(conn, natureza, rows, filtros, "", aviso_xml, editor, True)
         handler.send_html(400, payload)
         return
     if not gerar and not editor["parcelas"]:
@@ -2193,25 +2741,177 @@ def handle_lancamento_post(handler, form: dict, natureza: str) -> None:
         }
         with app.connect() as conn:
             rows = lancamentos_visiveis(conn, natureza, filtros)
-            payload = lancamento_page(conn, natureza, rows, filtros, "", "", editor)
+            payload = lancamento_page(conn, natureza, rows, filtros, "", "", editor, True)
         handler.send_html(400, payload)
         return
     if gerar:
-        aviso = "alterado" if existed else "incluido"
-    else:
-        aviso = "lido" if arquivo else "rascunho"
-    extra = {"acao": "editar", "id": item_id, "aviso": aviso} if not gerar else {"aviso": aviso}
+        handler.redirect(path + "?" + query_filtros(filtros, acao="incluir", sucesso="1"))
+        return
+    aviso = "lido" if arquivo else "rascunho"
+    extra = {"acao": "editar", "id": item_id, "aviso": aviso}
     handler.redirect(path + "?" + query_filtros(filtros, **extra))
 
 
 TITULOS_SQL = """
 SELECT t.id, t.natureza, p.nome, t.numero_documento, t.numero_parcela,
        COUNT(*) OVER (PARTITION BY t.lancamento_id),
-       t.valor, t.vencimento, t.status, t.data_baixa, fp.descricao, t.conta
+       t.valor, t.vencimento, t.status, t.data_baixa, fp.descricao, t.conta, t.valor_baixado
 FROM titulo t
 LEFT JOIN pessoa p ON p.id = t.pessoa_id
 LEFT JOIN forma_pagamento fp ON fp.id = t.forma_pagamento_id
+LEFT JOIN lancamento l ON l.id = t.lancamento_id
 """
+
+
+STATUS_TITULO_ROTULO = {"aberto": "Aberto", "parcial": "Parcial", "baixado": "Baixado"}
+
+
+def saldo_do_titulo(valor, valor_baixado) -> Decimal:
+    saldo = (valor or Decimal("0.00")) - (valor_baixado or Decimal("0.00"))
+    return saldo if saldo > Decimal("0.00") else Decimal("0.00")
+
+
+def recalcular_titulo(conn, titulo_id: int) -> None:
+    row = conn.execute("SELECT valor FROM titulo WHERE id = %s", (titulo_id,)).fetchone()
+    if row is None:
+        return
+    valor = row[0] or Decimal("0.00")
+    baixado = conn.execute(
+        """
+        SELECT COALESCE(SUM(CASE WHEN tipo = 'baixa' THEN valor ELSE -valor END), 0)
+        FROM titulo_baixa WHERE titulo_id = %s
+        """,
+        (titulo_id,),
+    ).fetchone()[0] or Decimal("0.00")
+    if baixado < Decimal("0.00"):
+        baixado = Decimal("0.00")
+    if baixado <= Decimal("0.00"):
+        status = "aberto"
+    elif baixado < valor:
+        status = "parcial"
+    else:
+        status = "baixado"
+    conn.execute(
+        "UPDATE titulo SET valor_baixado = %s, status = %s WHERE id = %s",
+        (baixado, status, titulo_id),
+    )
+
+
+def registrar_baixa(conn, titulo_id: int, valor: Decimal, data, forma_id, conta_id, conta_rotulo: str,
+                    usuario: str, observacao: str = "") -> None:
+    conn.execute(
+        """
+        INSERT INTO titulo_baixa (
+            titulo_id, tipo, valor, data, forma_pagamento_id, conta_id, conta, usuario, observacao
+        ) VALUES (%s, 'baixa', %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (titulo_id, valor, data, forma_id, conta_id, conta_rotulo, usuario, observacao),
+    )
+    conn.execute(
+        """
+        UPDATE titulo
+        SET data_baixa = %s, forma_pagamento_id = %s, conta = %s, conta_id = %s
+        WHERE id = %s
+        """,
+        (data, forma_id, conta_rotulo, conta_id, titulo_id),
+    )
+    recalcular_titulo(conn, titulo_id)
+
+
+def estornar_titulo(conn, titulo_id: int, usuario: str) -> bool:
+    row = conn.execute("SELECT valor_baixado FROM titulo WHERE id = %s", (titulo_id,)).fetchone()
+    if row is None or (row[0] or Decimal("0.00")) <= Decimal("0.00"):
+        return False
+    conn.execute(
+        """
+        INSERT INTO titulo_baixa (titulo_id, tipo, valor, data, usuario, observacao)
+        VALUES (%s, 'estorno', %s, %s, %s, %s)
+        """,
+        (titulo_id, row[0], hoje_sp(), usuario, "Estorno de baixa"),
+    )
+    conn.execute(
+        """
+        UPDATE titulo
+        SET data_baixa = NULL, forma_pagamento_id = NULL, conta = '', conta_id = NULL
+        WHERE id = %s
+        """,
+        (titulo_id,),
+    )
+    recalcular_titulo(conn, titulo_id)
+    return True
+
+
+def parcelas_da_conta(conn, lancamento_id: int):
+    return conn.execute(
+        """
+        SELECT lp.numero, lp.valor, lp.vencimento, t.id, t.status, t.valor_baixado
+        FROM lancamento_parcela lp
+        LEFT JOIN titulo t
+          ON t.lancamento_id = lp.lancamento_id AND t.numero_parcela = lp.numero
+        WHERE lp.lancamento_id = %s
+        ORDER BY lp.numero
+        """,
+        (lancamento_id,),
+    ).fetchall()
+
+
+def parcelas_por_lancamento(conn, ids) -> dict:
+    ids = [item for item in ids if item]
+    if not ids:
+        return {}
+    rows = conn.execute(
+        """
+        SELECT lp.lancamento_id, lp.numero, lp.valor, lp.vencimento, t.id, t.status, t.valor_baixado
+        FROM lancamento_parcela lp
+        LEFT JOIN titulo t
+          ON t.lancamento_id = lp.lancamento_id AND t.numero_parcela = lp.numero
+        WHERE lp.lancamento_id = ANY(%s)
+        ORDER BY lp.lancamento_id, lp.numero
+        """,
+        (ids,),
+    ).fetchall()
+    mapa: dict[int, list] = {}
+    for lancamento_id, *campos in rows:
+        mapa.setdefault(lancamento_id, []).append(tuple(campos))
+    return mapa
+
+
+def subtabela_parcelas(parcelas, app) -> str:
+    total = len(parcelas)
+    pill = {"aberto": "off", "parcial": "warn", "baixado": ""}
+    linhas = []
+    for numero, valor, vencimento, titulo_id, status_t, valor_baixado in parcelas:
+        if titulo_id:
+            titulo_cel = f"<strong>#{titulo_id}</strong>"
+            status_cel = (
+                f"<span class='pill {pill.get(status_t or '', '')}'>"
+                f"{app.esc(STATUS_TITULO_ROTULO.get(status_t or '', status_t or ''))}</span>"
+            )
+            if status_t in ("parcial", "baixado") and (valor_baixado or 0) > 0:
+                status_cel += f" <span class='hint'>baixado {app.esc(format_valor(valor_baixado))}</span>"
+        else:
+            titulo_cel = "<span class='hint'>—</span>"
+            status_cel = "<span class='hint'>—</span>"
+        linhas.append(
+            "<tr>"
+            f"<td>{numero}/{total}</td>"
+            f"<td class='num'>{app.esc(format_valor(valor))}</td>"
+            f"<td>{app.esc(format_data(vencimento))}</td>"
+            f"<td>{titulo_cel}</td>"
+            f"<td>{status_cel}</td>"
+            "</tr>"
+        )
+    return (
+        "<table class='parcelas-sub'>"
+        "<thead><tr><th>Parcela</th><th class='num'>Valor</th><th>Vencimento</th><th>Título</th><th>Status</th></tr></thead>"
+        f"<tbody>{''.join(linhas)}</tbody></table>"
+    )
+
+
+def titulos_do_lancamento(conn, lancamento_id: int) -> int:
+    return conn.execute(
+        "SELECT count(*) FROM titulo WHERE lancamento_id = %s", (lancamento_id,)
+    ).fetchone()[0]
 
 
 def hoje_br() -> str:
@@ -2234,20 +2934,22 @@ def ids_marcados(form: dict) -> list[int]:
 
 def filtros_dos_titulos(source: dict) -> dict:
     situacao = (source.get("situacao") or "").strip()
+    empresa = (source.get("empresa") or "").strip()[:20]
     return {
         "vencimento_de": (source.get("vencimento_de") or "").strip()[:10],
         "vencimento_ate": (source.get("vencimento_ate") or "").strip()[:10],
         "natureza": (source.get("natureza") or "").strip(),
         "pessoa": (source.get("pessoa") or "").strip()[:80],
         "valor": (source.get("valor") or "").strip()[:20],
-        "situacao": situacao if situacao in ("aberto", "baixado") else "",
+        "empresa": empresa if empresa.isdigit() else "",
+        "situacao": situacao if situacao in ("aberto", "parcial", "baixado") else "",
     }
 
 
 def criterios_dos_titulos(filtros: dict) -> bool:
     return any(
         filtros.get(chave)
-        for chave in ("vencimento_de", "vencimento_ate", "natureza", "pessoa", "valor")
+        for chave in ("vencimento_de", "vencimento_ate", "natureza", "pessoa", "valor", "empresa", "situacao")
     )
 
 
@@ -2293,15 +2995,24 @@ def listar_titulos(conn, filtros: dict):
         clauses.append("t.natureza = %s")
         params.append(filtros["natureza"])
     if filtros["pessoa"]:
-        clauses.append("coalesce(p.nome, '') ILIKE %s ESCAPE '\\'")
-        params.append(like_param(filtros["pessoa"]))
+        if str(filtros["pessoa"]).isdigit():
+            clauses.append("t.pessoa_id = %s")
+            params.append(int(filtros["pessoa"]))
+        else:
+            clauses.append("coalesce(p.nome, '') ILIKE %s ESCAPE '\\'")
+            params.append(like_param(filtros["pessoa"]))
+    if str(filtros.get("empresa") or "").isdigit():
+        clauses.append("l.empresa_id = %s")
+        params.append(int(filtros["empresa"]))
     valor = parse_valor(filtros["valor"])
     if valor is not None:
         clauses.append("t.valor = %s")
         params.append(valor)
-    if filtros.get("situacao") in ("aberto", "baixado"):
+    if filtros.get("situacao") in ("aberto", "parcial", "baixado"):
         clauses.append("t.status = %s")
         params.append(filtros["situacao"])
+    if not clauses:
+        return []
     return conn.execute(
         TITULOS_SQL + " WHERE " + " AND ".join(clauses) + " ORDER BY t.vencimento, t.id",
         params,
@@ -2314,38 +3025,68 @@ def titulos_page(conn, rows, filtros: dict, erros: dict, aviso: str, erro: str, 
     marcados = set(baixa.get("ids") or [])
     formas = conn.execute("SELECT id, descricao, '' FROM forma_pagamento ORDER BY descricao").fetchall()
     contas = app.contas_para_baixa(conn)
+    empresas = [
+        (item_id, nome, "")
+        for item_id, nome in conn.execute("SELECT id, nome FROM empresa ORDER BY nome, id")
+    ]
+    pessoas_filtro = [
+        (pid, f"{nome} · {format_documento(doc)}", f"{sem_acento(nome or '')} {only_digits(doc or '')}".strip())
+        for pid, nome, doc in conn.execute("SELECT id, nome, documento FROM pessoa ORDER BY nome, id")
+    ]
+    data_valor = baixa.get("data") or hoje_br()
+    ocultos = "".join(
+        f'<input type="hidden" name="{chave}" value="{app.esc(filtros.get(chave, ""))}">'
+        for chave in ("vencimento_de", "vencimento_ate", "natureza", "pessoa", "valor", "empresa", "situacao")
+    )
+    if pesquisou:
+        ocultos += '<input type="hidden" name="pesquisar" value="1">'
     abertos = 0
     body_rows = []
-    for item_id, natureza, nome, numero, parcela, total, valor, vencimento, status, data_baixa, forma, conta in rows:
-        aberto = status != "baixado"
-        if aberto:
+    for item_id, natureza, nome, numero, parcela, total, valor, vencimento, status, data_baixa, forma, conta, valor_baixado in rows:
+        valor = valor or Decimal("0.00")
+        valor_baixado = valor_baixado or Decimal("0.00")
+        saldo = saldo_do_titulo(valor, valor_baixado)
+        em_aberto = status in ("aberto", "parcial")
+        if em_aberto:
             abertos += 1
         checked = " checked" if item_id in marcados else ""
         marca = (
-            f'<input type="checkbox" name="ids" value="{item_id}"{checked} aria-label="Selecionar título">'
-            if aberto else ""
+            f'<input type="checkbox" form="baixa" name="ids" value="{item_id}"{checked} aria-label="Selecionar título">'
+            if em_aberto else ""
         )
-        if aberto:
-            acao = (
-                f'<button type="submit" name="somente" value="{item_id}">Baixar</button>'
-            )
-            detalhe = "<span class='pill off'>Aberto</span>"
-        else:
-            acao = ""
+        pill = {"aberto": "off", "parcial": "warn", "baixado": ""}.get(status, "")
+        detalhe = f"<span class='pill {pill}'>{app.esc(STATUS_TITULO_ROTULO.get(status, status))}</span>"
+        if status != "aberto":
             extra = " · ".join(
                 part for part in (format_data(data_baixa), forma or "", conta or "") if part
             )
-            detalhe = "<span class='pill'>Baixado</span>" + (
-                f"<br><span class='hint'>{app.esc(extra)}</span>" if extra else ""
+            if extra:
+                detalhe += f"<br><span class='hint'>{app.esc(extra)}</span>"
+        acoes = []
+        if em_aberto:
+            acoes.append(
+                f'<button type="button" class="link-baixa" data-titulo="{item_id}" '
+                f'data-saldo="{app.esc(format_valor(saldo))}" data-pessoa="{app.esc(nome or "")}" '
+                f'data-parcela="{parcela}/{total}">Baixar</button>'
             )
+        if status in ("parcial", "baixado") and valor_baixado > 0:
+            acoes.append(
+                f'<form method="post" action="{TITULOS_PATH}" onsubmit="return confirm(\'Estornar a baixa deste título?\')">'
+                f'<input type="hidden" name="acao" value="estornar">'
+                f'<input type="hidden" name="titulo_id" value="{item_id}">{ocultos}</form>'
+            )
+        saldo_html = app.esc(format_valor(saldo))
+        if valor_baixado > 0 and status != "baixado":
+            saldo_html += f"<br><span class='hint'>baixado {app.esc(format_valor(valor_baixado))}</span>"
         body_rows.append(
             "<tr>"
             f"<td>{marca}</td>"
             f"<td>{'Pagar' if natureza == 'pagar' else 'Receber'}</td>"
             f"<td><strong>{app.esc(nome or '—')}</strong><br><span class='hint'>{app.esc(numero)}</span></td>"
             f"<td>{parcela}/{total}</td><td class='num'>{app.esc(format_valor(valor))}</td>"
+            f"<td class='num'>{saldo_html}</td>"
             f"<td>{app.esc(format_data(vencimento))}</td><td>{detalhe}</td>"
-            f"<td class='row-actions'>{acao}</td></tr>"
+            f"<td class='row-actions-cell'><div class='row-actions'>{''.join(acoes)}</div></td></tr>"
         )
     marcar = '<input type="checkbox" id="marcar-titulos" aria-label="Selecionar títulos em aberto">' if abertos else ""
     if not pesquisou:
@@ -2357,38 +3098,67 @@ def titulos_page(conn, rows, filtros: dict, erros: dict, aviso: str, erro: str, 
     table = (
         "<table class='grid'><thead><tr>"
         f"<th>{marcar}</th><th>Natureza</th><th>Pessoa</th><th>Parcela</th><th class='num'>Valor</th>"
-        "<th>Vencimento</th><th>Status</th><th></th></tr></thead><tbody>"
-        + ("".join(body_rows) or f"<tr><td colspan='8'>{vazio}</td></tr>")
+        "<th class='num'>Saldo</th><th>Vencimento</th><th>Status</th><th></th></tr></thead><tbody>"
+        + ("".join(body_rows) or f"<tr><td colspan='9'>{vazio}</td></tr>")
         + "</tbody></table>"
     )
-    data_valor = baixa.get("data") or hoje_br()
+    total_titulos = len(rows)
+    total_valor = sum((row[6] or Decimal("0.00") for row in rows), Decimal("0.00"))
+    rotulo_titulos = "1 título" if total_titulos == 1 else f"{total_titulos} títulos"
+    totalizador = (
+        f'<span class="grid-total">{app.esc(rotulo_titulos)} · '
+        f'Total <b>{app.esc(format_valor(total_valor))}</b></span>'
+    )
     natureza = filtros.get("natureza", "")
     opcoes_natureza = (
         f'<option value=""{"" if natureza else " selected"}>Selecione</option>'
         f'<option value="pagar"{" selected" if natureza == "pagar" else ""}>Pagar</option>'
         f'<option value="receber"{" selected" if natureza == "receber" else ""}>Receber</option>'
     )
-    ocultos = "".join(
-        f'<input type="hidden" name="{chave}" value="{app.esc(filtros.get(chave, ""))}">'
-        for chave in ("vencimento_de", "vencimento_ate", "natureza", "pessoa", "valor", "situacao")
+    situacao = filtros.get("situacao", "")
+    opcoes_situacao = f'<option value=""{"" if situacao else " selected"}>Todos</option>' + "".join(
+        f'<option value="{valor}"{" selected" if situacao == valor else ""}>{rotulo}</option>'
+        for valor, rotulo in (("aberto", "Aberto"), ("parcial", "Parcial"), ("baixado", "Baixado"))
     )
-    if pesquisou:
-        ocultos += '<input type="hidden" name="pesquisar" value="1">'
     aviso_busca = (
         f'<p class="error busca-erro">{app.esc(erros["busca"])}</p>' if erros.get("busca") else ""
     )
     situacao = filtros.get("situacao", "")
     if situacao == "aberto":
         recorte = '<p class="hint">A lista está restrita aos títulos em aberto.</p>'
+    elif situacao == "parcial":
+        recorte = '<p class="hint">A lista está restrita aos títulos com baixa parcial.</p>'
     elif situacao == "baixado":
         recorte = '<p class="hint">A lista está restrita aos títulos baixados.</p>'
     else:
         recorte = ""
+    baixa_aberto = ' open data-aberto="1"' if baixa.get("abrir") else ""
+    dialogo_baixa = f"""
+<dialog class="modal baixa-modal" id="baixa-dialog"{baixa_aberto}>
+  <form id="baixa-dialogo" method="post" action="{TITULOS_PATH}">
+    <input type="hidden" name="acao" value="baixar">
+    <input type="hidden" name="titulo_id" id="baixa-titulo" value="{app.esc(baixa.get('titulo_id', ''))}">
+    {ocultos}
+    <h2>Baixa do título</h2>
+    <p class="hint" id="baixa-info"></p>
+    <div class="baixa-fields">
+      <label>Data da baixa<input name="data_baixa" placeholder="dd/mm/aaaa" value="{app.esc(data_valor)}" class="mask-data">{app.field_error(errors, "data_baixa")}</label>
+      <label>Valor<input name="valor" id="baixa-valor" inputmode="decimal" placeholder="0,00" class="mask-valor" value="{app.esc(baixa.get('valor', ''))}">{app.field_error(errors, "valor")}</label>
+      <label>Forma<select name="forma_pagamento_id">{opcoes(formas, baixa.get("forma", ""), "Selecione")}</select>{app.field_error(errors, "forma_pagamento_id")}</label>
+      <label>Conta<select name="conta_id">{opcoes(contas, baixa.get("conta_id", ""), "Selecione")}</select>{app.field_error(errors, "conta_id")}</label>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="btn-quiet" id="baixa-cancelar">Cancelar</button>
+      <button type="submit">Confirmar baixa</button>
+    </div>
+  </form>
+</dialog>
+"""
     body = f"""
 <header class="page-head">
   <p class="eyebrow">FINANCEIRO</p>
   <h1>Títulos</h1>
-  <p class="lede">Pesquise por vencimento, natureza, pessoa ou valor. A lista começa vazia. Depois, baixe um título ou vários de uma vez.</p>
+  <p class="lede">Pesquise por vencimento, natureza, pessoa ou valor. Baixe um título (total ou parcial) e estorne a baixa quando precisar.</p>
 </header>
 {app.flashes_html(aviso, erro)}
 <section class="panel">
@@ -2396,32 +3166,84 @@ def titulos_page(conn, rows, filtros: dict, erros: dict, aviso: str, erro: str, 
     <label>Vencimento de<input name="vencimento_de" placeholder="dd/mm/aaaa" value="{app.esc(filtros.get("vencimento_de", ""))}">{app.field_error(erros, "vencimento_de")}</label>
     <label>Vencimento até<input name="vencimento_ate" placeholder="dd/mm/aaaa" value="{app.esc(filtros.get("vencimento_ate", ""))}">{app.field_error(erros, "vencimento_ate")}</label>
     <label>Natureza<select name="natureza">{opcoes_natureza}</select>{app.field_error(erros, "natureza")}</label>
-    <label>Pessoa<input name="pessoa" value="{app.esc(filtros.get("pessoa", ""))}"></label>
+    <label>Status<select name="situacao">{opcoes_situacao}</select>{app.field_error(erros, "situacao")}</label>
+    <label>Empresa<select name="empresa">{opcoes(empresas, filtros.get("empresa", ""), "Todas")}</select></label>
+    <label>Pessoa{pessoa_combo(pessoas_filtro, filtros.get("pessoa", ""), "Todas", "pessoa")}</label>
     <label>Valor<input name="valor" inputmode="decimal" placeholder="0,00" value="{app.esc(filtros.get("valor", ""))}">{app.field_error(erros, "valor")}</label>
     <div class="title-action"><button type="submit" name="pesquisar" value="1">Pesquisar</button></div>
     {aviso_busca}
-    {f'<input type="hidden" name="situacao" value="{app.esc(situacao)}">' if situacao else ""}
   </form>
   {recorte}
-  <div class="panel-head"><h2>Títulos gerados</h2><span>{app.esc(app.count_label(len(rows)))}</span></div>
-  <form id="baixa" class="baixa-bar" method="post" action="{TITULOS_PATH}" onsubmit="return confirm('Confirmar a baixa?')">
+  <div class="panel-head"><h2>Títulos gerados</h2>{totalizador}</div>
+  <form id="baixa" class="baixa-bar" method="post" action="{TITULOS_PATH}" onsubmit="return confirm('Confirmar a baixa dos títulos selecionados?')">
     <input type="hidden" name="acao" value="baixar">
     {ocultos}
     <div class="baixa-fields">
-      <label>Data da baixa<input name="data_baixa" placeholder="dd/mm/aaaa" value="{app.esc(data_valor)}">{app.field_error(errors, "data_baixa")}</label>
+      <label>Data da baixa<input name="data_baixa" placeholder="dd/mm/aaaa" value="{app.esc(data_valor)}"></label>
       <label>Forma<select name="forma_pagamento_id">{opcoes(formas, baixa.get("forma", ""), "Selecione")}</select>{app.field_error(errors, "forma_pagamento_id")}</label>
       <label>Conta<select name="conta_id">{opcoes(contas, baixa.get("conta_id", ""), "Selecione")}</select>{app.field_error(errors, "conta_id")}</label>
       <div class="baixa-action"><button type="submit">Baixar selecionados</button></div>
     </div>
-    <p class="hint">Marque os títulos em aberto ou use Baixar na linha.</p>
-    <div class="grid-wrap">{table}</div>
+    <p class="hint">Marque títulos em aberto para baixar o saldo integral, ou use “Baixar” na linha para uma baixa parcial.</p>
   </form>
+  <div class="grid-wrap">{table}</div>
 </section>
+{dialogo_baixa}
 <script>
 const marcar = document.getElementById("marcar-titulos");
 if (marcar) marcar.addEventListener("change", () => {{
   document.querySelectorAll('#baixa input[name="ids"]').forEach((box) => {{ box.checked = marcar.checked; }});
 }});
+const dialogoBaixa = document.getElementById("baixa-dialog");
+function abrirBaixa(botao) {{
+  if (!dialogoBaixa) return;
+  document.getElementById("baixa-titulo").value = botao.dataset.titulo || "";
+  document.getElementById("baixa-valor").value = botao.dataset.saldo || "";
+  const info = botao.dataset.pessoa ? botao.dataset.pessoa + " · parcela " + botao.dataset.parcela : "";
+  document.getElementById("baixa-info").textContent = info;
+  if (!dialogoBaixa.open) dialogoBaixa.showModal();
+}}
+document.querySelectorAll(".link-baixa").forEach((botao) => {{
+  botao.addEventListener("click", () => abrirBaixa(botao));
+}});
+const cancelarBaixa = document.getElementById("baixa-cancelar");
+if (cancelarBaixa) cancelarBaixa.addEventListener("click", () => dialogoBaixa.close());
+if (dialogoBaixa && dialogoBaixa.dataset.aberto === "1") {{
+  try {{ if (dialogoBaixa.open) dialogoBaixa.close(); dialogoBaixa.showModal(); }} catch (erro) {{}}
+}}
+function mascararData(input) {{
+  let valor = input.value.replace(/\\D/g, "");
+  if (valor.length > 8) valor = valor.slice(0, 8);
+  if (valor.length <= 2) {{ input.value = valor; }}
+  else if (valor.length <= 4) {{ input.value = valor.slice(0, 2) + "/" + valor.slice(2); }}
+  else {{
+    let ano = valor.slice(4);
+    if (ano.length === 2) ano = "20" + ano;
+    input.value = valor.slice(0, 2) + "/" + valor.slice(2, 4) + "/" + ano;
+  }}
+}}
+function mascararValor(input) {{
+  const original = input.value.trim();
+  if (!original) {{
+    input.value = "";
+    return;
+  }}
+  const neg = original.startsWith("-");
+  const corpo = original.replace(/^-/, "");
+  if (corpo.includes(",")) {{
+    const partes = corpo.split(",");
+    const inteiro = partes[0].replace(/\\D/g, "") || "0";
+    const decimal = (partes[1] || "").replace(/\\D/g, "").slice(0, 2).padEnd(2, "0");
+    input.value = (neg ? "-" : "") + parseInt(inteiro, 10).toLocaleString("pt-BR") + "," + decimal;
+  }} else {{
+    const inteiro = corpo.replace(/\\D/g, "");
+    if (!inteiro) {{ input.value = ""; return; }}
+    input.value = (neg ? "-" : "") + parseInt(inteiro, 10).toLocaleString("pt-BR") + ",00";
+  }}
+}}
+document.querySelectorAll(".mask-data").forEach((input) => input.addEventListener("blur", () => mascararData(input)));
+document.querySelectorAll(".mask-valor").forEach((input) => input.addEventListener("blur", () => mascararValor(input)));
+{COMBO_JS}
 </script>
 """
     return app.page("Títulos", body, logged=True, current=TITULOS_PATH)
@@ -2453,8 +3275,11 @@ def erros_do_relatorio(filtros: dict) -> dict:
 
 def listar_relatorio(conn, status: str, filtros: dict):
     coluna = "t.vencimento" if status == "aberto" else "t.data_baixa"
-    clauses = ["t.status = %s"]
-    params: list = [status]
+    if status == "aberto":
+        clauses = ["t.status IN ('aberto', 'parcial')"]
+    else:
+        clauses = ["t.status IN ('baixado', 'parcial')"]
+    params: list = []
     erros = erros_do_relatorio(filtros)
     inicio = parse_data(filtros["de"]) if filtros["de"] and "de" not in erros else None
     fim = parse_data(filtros["ate"]) if filtros["ate"] and "ate" not in erros else None
@@ -2475,7 +3300,7 @@ def listar_relatorio(conn, status: str, filtros: dict):
         f"""
         SELECT t.natureza, p.nome, t.numero_documento, t.numero_parcela,
                COUNT(*) OVER (PARTITION BY t.lancamento_id),
-               t.valor, t.vencimento, t.data_baixa, fp.descricao, t.conta
+               t.valor, t.vencimento, t.data_baixa, fp.descricao, t.conta, t.valor_baixado
         FROM titulo t
         LEFT JOIN pessoa p ON p.id = t.pessoa_id
         LEFT JOIN forma_pagamento fp ON fp.id = t.forma_pagamento_id
@@ -2500,12 +3325,20 @@ def relatorio_page(status: str, rows, filtros: dict, erros: dict) -> bytes:
     )
     body_rows = []
     total = Decimal("0.00")
-    for item_natureza, nome, numero, parcela, qtde, valor, vencimento, data_baixa, forma, conta in rows:
-        total += valor or Decimal("0.00")
+    for item_natureza, nome, numero, parcela, qtde, valor, vencimento, data_baixa, forma, conta, valor_baixado in rows:
+        valor = valor or Decimal("0.00")
+        valor_baixado = valor_baixado or Decimal("0.00")
+        saldo = saldo_do_titulo(valor, valor_baixado)
+        total += saldo if aberto else valor_baixado
         datas = f"<td>{app.esc(format_data(vencimento))}</td>"
-        extra = ""
-        if not aberto:
-            datas += f"<td>{app.esc(format_data(data_baixa))}</td>"
+        if aberto:
+            extra = f"<td class='num'>{app.esc(format_valor(saldo))}</td>"
+        else:
+            datas = (
+                f"<td>{app.esc(format_data(vencimento))}</td>"
+                f"<td class='num'>{app.esc(format_valor(valor_baixado))}</td>"
+                f"<td>{app.esc(format_data(data_baixa))}</td>"
+            )
             extra = f"<td>{app.esc(forma or '—')}</td><td>{app.esc(conta or '—')}</td>"
         body_rows.append(
             "<tr>"
@@ -2516,10 +3349,12 @@ def relatorio_page(status: str, rows, filtros: dict, erros: dict) -> bytes:
             f"{datas}{extra}</tr>"
         )
     cabeca = "<th>Natureza</th><th>Pessoa</th><th>Parcela</th><th class='num'>Valor</th><th>Vencimento</th>"
-    if not aberto:
-        cabeca += "<th>Baixa</th><th>Forma</th><th>Conta</th>"
+    if aberto:
+        cabeca += "<th class='num'>Saldo</th>"
+    else:
+        cabeca += "<th class='num'>Baixado</th><th>Baixa</th><th>Forma</th><th>Conta</th>"
     vazio = "Nenhum título em aberto." if aberto else "Nenhum título baixado."
-    colspan = 8 if not aberto else 5
+    colspan = 9 if not aberto else 6
     table = (
         f"<table class='grid'><thead><tr>{cabeca}</tr></thead><tbody>"
         + ("".join(body_rows) or f"<tr><td colspan='{colspan}'>{vazio}</td></tr>")
@@ -2563,6 +3398,8 @@ def handle_titulos_get(handler) -> None:
     aviso = ""
     if params.get("aviso") == "baixado" and n.isdigit():
         aviso = "1 título baixado." if n == "1" else f"{n} títulos baixados."
+    elif params.get("aviso") == "estornado" and n.isdigit():
+        aviso = "Baixa estornada." if n == "1" else f"{n} baixas estornadas."
     with app.connect() as conn:
         rows = listar_titulos(conn, filtros) if pesquisou and not erros else []
         payload = titulos_page(conn, rows, filtros, erros, aviso, "", {"data": hoje_br()}, pesquisou)
@@ -2572,13 +3409,50 @@ def handle_titulos_get(handler) -> None:
 def handle_titulos_post(handler, form: dict) -> None:
     app = ui()
     filtros, erros_busca, pesquisou = pesquisa_de_titulos(form)
+    acao = str(form.get("acao") or "")
     baixa = {
         "data": str(form.get("data_baixa", "") or "").strip(),
         "forma": str(form.get("forma_pagamento_id", "") or "").strip(),
         "conta_id": str(form.get("conta_id", "") or "").strip(),
+        "valor": str(form.get("valor", "") or "").strip(),
+        "titulo_id": str(form.get("titulo_id", "") or "").strip(),
         "ids": ids_marcados(form),
+        "abrir": False,
         "errors": {},
     }
+    usuario = app.VIEWER.get() or {}
+    nome_usuario = usuario.get("display_name") or usuario.get("username") or ""
+
+    def responder(conn, status: int, erro: str = "") -> None:
+        rows = listar_titulos(conn, filtros) if pesquisou and not erros_busca else []
+        payload = titulos_page(conn, rows, filtros, erros_busca, "", erro, baixa, pesquisou)
+        handler.send_html(status, payload)
+
+    if acao == "estornar":
+        alvos = [app.parse_record_id(baixa["titulo_id"])]
+        alvos = [i for i in alvos if i] or baixa["ids"]
+        if not alvos:
+            with app.connect() as conn:
+                responder(conn, 400, "Selecione o título para estornar.")
+            return
+        with app.connect() as conn:
+            total = 0
+            for tid in alvos:
+                if estornar_titulo(conn, tid, nome_usuario):
+                    total += 1
+            conn.commit()
+            if not total:
+                responder(conn, 400, "Nenhuma baixa para estornar.")
+                return
+        destino = TITULOS_PATH + "?" + query_filtros(
+            filtros, aviso="estornado", n=str(total), pesquisar="1"
+        )
+        handler.redirect(destino)
+        return
+
+    individual = app.parse_record_id(baixa["titulo_id"]) is not None
+    if individual:
+        baixa["ids"] = [app.parse_record_id(baixa["titulo_id"])]
     if not baixa["ids"]:
         baixa["errors"]["data_baixa"] = "Selecione ao menos um título em aberto."
     elif parse_data(baixa["data"]) is None:
@@ -2588,14 +3462,13 @@ def handle_titulos_post(handler, form: dict) -> None:
     elif app.parse_record_id(baixa["conta_id"]) is None:
         baixa["errors"]["conta_id"] = "Escolha a conta."
 
-    def responder(conn, status: int, erro: str = "") -> None:
-        rows = listar_titulos(conn, filtros) if pesquisou and not erros_busca else []
-        payload = titulos_page(conn, rows, filtros, erros_busca, "", erro, baixa, pesquisou)
-        handler.send_html(status, payload)
+    def falhar(conn, erro: str = "") -> None:
+        baixa["abrir"] = individual
+        responder(conn, 400, erro)
 
     if baixa["errors"]:
         with app.connect() as conn:
-            responder(conn, 400)
+            falhar(conn)
         return
     with app.connect() as conn:
         forma = conn.execute(
@@ -2603,7 +3476,7 @@ def handle_titulos_post(handler, form: dict) -> None:
         ).fetchone()
         if forma is None:
             baixa["errors"]["forma_pagamento_id"] = "Escolha a forma de pagamento ou recebimento."
-            responder(conn, 400)
+            falhar(conn)
             return
         conta = conn.execute(
             """
@@ -2614,23 +3487,43 @@ def handle_titulos_post(handler, form: dict) -> None:
         ).fetchone()
         if conta is None:
             baixa["errors"]["conta_id"] = "Escolha uma conta cadastrada."
-            responder(conn, 400)
+            falhar(conn)
             return
         rotulo = app.rotulo_conta(conta[1], conta[2], conta[3], conta[5], conta[6], conta[4])
-        atualizados = conn.execute(
-            """
-            UPDATE titulo
-            SET status = 'baixado', data_baixa = %s, forma_pagamento_id = %s, conta = %s, conta_id = %s
-            WHERE id = ANY(%s) AND status = 'aberto'
-            """,
-            (parse_data(baixa["data"]), int(baixa["forma"]), rotulo, conta[0], baixa["ids"]),
-        ).rowcount
+        data_baixa = parse_data(baixa["data"])
+        informado = parse_valor(baixa["valor"]) if individual else None
+        total = 0
+        for tid in baixa["ids"]:
+            row = conn.execute(
+                "SELECT valor, valor_baixado, status FROM titulo WHERE id = %s", (tid,)
+            ).fetchone()
+            if row is None or row[2] == "baixado":
+                continue
+            saldo = saldo_do_titulo(row[0] or Decimal("0.00"), row[1] or Decimal("0.00"))
+            if individual:
+                if informado is None or informado <= 0:
+                    baixa["errors"]["valor"] = "Informe um valor de baixa maior que zero."
+                    falhar(conn)
+                    return
+                if informado > saldo:
+                    baixa["errors"]["valor"] = "O valor não pode ser maior que o saldo do título."
+                    falhar(conn)
+                    return
+                alvo = informado
+            else:
+                alvo = saldo
+            if alvo <= 0:
+                continue
+            registrar_baixa(
+                conn, tid, alvo, data_baixa, int(baixa["forma"]), conta[0], rotulo, nome_usuario
+            )
+            total += 1
         conn.commit()
-        if not atualizados:
-            responder(conn, 400, "Nenhum título em aberto para baixar.")
+        if not total:
+            falhar(conn, "Nenhum título em aberto para baixar.")
             return
     destino = TITULOS_PATH + "?" + query_filtros(
-        filtros, aviso="baixado", n=str(atualizados), pesquisar="1"
+        filtros, aviso="baixado", n=str(total), pesquisar="1"
     )
     handler.redirect(destino)
 
@@ -2703,9 +3596,261 @@ def dialogo_recibo(resumo: dict | None) -> str:
         f"<p>Valor <strong>{app.esc(format_valor(resumo['valor']))}</strong></p>"
         f"<p>Parcelas <strong>{app.esc(str(resumo['parcelas']))}</strong></p>"
         "<p>Os dados foram gravados com sucesso.</p>"
-        '<div class="dialog-actions"><button type="button" id="fechar-recibo">Fechar</button></div>'
+        '<div class="dialog-actions">'
+        f'<a class="btn-quiet" href="{RECIBO_PDF_PATH}?id={app.esc(str(resumo["id"]))}">Baixar PDF (2 vias)</a>'
+        '<button type="button" id="fechar-recibo">Fechar</button>'
+        "</div>"
         "</dialog>"
     )
+
+
+_UNIDADES_EXTENSO = (
+    "", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove",
+    "dez", "onze", "doze", "treze", "quatorze", "quinze", "dezesseis", "dezessete",
+    "dezoito", "dezenove",
+)
+_DEZENAS_EXTENSO = (
+    "", "", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa",
+)
+_CENTENAS_EXTENSO = (
+    "", "cento", "duzentos", "trezentos", "quatrocentos", "quinhentos",
+    "seiscentos", "setecentos", "oitocentos", "novecentos",
+)
+
+
+def _extenso_grupo(numero: int) -> str:
+    if numero == 0:
+        return ""
+    if numero == 100:
+        return "cem"
+    partes = []
+    centena = numero // 100
+    if centena:
+        partes.append(_CENTENAS_EXTENSO[centena])
+    resto = numero % 100
+    if resto:
+        if resto < 20:
+            partes.append(_UNIDADES_EXTENSO[resto])
+        else:
+            dezena, unidade = divmod(resto, 10)
+            partes.append(
+                f"{_DEZENAS_EXTENSO[dezena]} e {_UNIDADES_EXTENSO[unidade]}"
+                if unidade else _DEZENAS_EXTENSO[dezena]
+            )
+    return " e ".join(partes)
+
+
+def valor_por_extenso(valor) -> str:
+    total = int((Decimal(valor or 0) * 100).to_integral_value())
+    reais, centavos = divmod(abs(total), 100)
+    milhoes, resto = divmod(reais, 1_000_000)
+    milhares, unidades = divmod(resto, 1_000)
+    blocos = []
+    if milhoes:
+        blocos.append(_extenso_grupo(milhoes) + (" milhão" if milhoes == 1 else " milhões"))
+    if milhares:
+        blocos.append("mil" if milhares == 1 else _extenso_grupo(milhares) + " mil")
+    if unidades:
+        blocos.append(_extenso_grupo(unidades))
+    if reais == 0 and centavos:
+        texto = ""
+    else:
+        if not blocos:
+            blocos.append("zero")
+        texto = blocos[0] if len(blocos) == 1 else ", ".join(blocos[:-1]) + " e " + blocos[-1]
+        texto += " real" if reais == 1 else " reais"
+    if centavos:
+        texto = (texto + " e " if texto else "") + _extenso_grupo(centavos) + (" centavo" if centavos == 1 else " centavos")
+    return texto
+
+
+def dados_recibo(conn, item_id: int) -> dict | None:
+    row = conn.execute(
+        """
+        SELECT l.id, l.numero_documento, coalesce(p.nome, ''), coalesce(p.documento, ''),
+               l.valor_total, l.qtde_parcelas, l.data_emissao, l.observacao,
+               coalesce(td.nome, ''), coalesce(f.descricao, ''), coalesce(cp.nome, '')
+        FROM lancamento l
+        LEFT JOIN pessoa p ON p.id = l.pessoa_id
+        LEFT JOIN tipo_documento td ON td.id = l.tipo_documento_id
+        LEFT JOIN forma_pagamento f ON f.id = l.forma_pagamento_id
+        LEFT JOIN condicao_pagamento cp ON cp.id = l.condicao_pagamento_id
+        WHERE l.id = %s AND l.natureza = 'pagar'
+        """,
+        (item_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    parcelas = conn.execute(
+        "SELECT numero_parcela, valor, vencimento FROM titulo WHERE lancamento_id = %s ORDER BY numero_parcela",
+        (item_id,),
+    ).fetchall()
+    if not parcelas:
+        parcelas = conn.execute(
+            "SELECT numero, valor, vencimento FROM lancamento_parcela WHERE lancamento_id = %s ORDER BY numero",
+            (item_id,),
+        ).fetchall()
+    return {
+        "id": row[0],
+        "numero": row[1] or str(row[0]),
+        "pessoa": row[2] or "—",
+        "documento": format_documento(row[3]) if row[3] else "",
+        "valor": row[4] or Decimal("0.00"),
+        "parcelas_qtd": row[5],
+        "emissao": format_data(row[6]),
+        "observacao": row[7] or "",
+        "tipo": row[8] or "",
+        "forma": row[9] or "",
+        "condicao": row[10] or "",
+        "parcelas": [(p[0], p[1], format_data(p[2])) for p in parcelas],
+    }
+
+
+def _via_recibo(pdf, x0, y0, largura, altura, dados, via) -> None:
+    from reportlab.lib import colors
+    from reportlab.lib.units import mm
+
+    esq = x0 + 10 * mm
+    dirr = x0 + largura - 10 * mm
+    largura_texto = dirr - esq
+    topo = y0 + altura - 9 * mm
+    base = y0 + 9 * mm
+
+    pdf.setStrokeColor(colors.HexColor("#c8d8ce"))
+    pdf.setLineWidth(0.7)
+    pdf.rect(x0 + 5 * mm, y0 + 5 * mm, largura - 10 * mm, altura - 10 * mm)
+
+    y = topo
+    pdf.setFillColor(colors.HexColor("#114d2c"))
+    pdf.setFont("Helvetica-Bold", 18)
+    pdf.drawString(esq, y - 14, "RECIBO")
+    pdf.setFillColor(colors.HexColor("#666666"))
+    pdf.setFont("Helvetica", 9)
+    pdf.drawRightString(dirr, y - 12, via)
+    y -= 18
+    pdf.setStrokeColor(colors.HexColor("#114d2c"))
+    pdf.setLineWidth(1)
+    pdf.line(esq, y, dirr, y)
+    y -= 16
+
+    pdf.setFillColor(colors.black)
+    pdf.setFont("Helvetica-Bold", 11)
+    pdf.drawString(esq, y, f"Nº: {dados['numero']}")
+    pdf.drawRightString(dirr, y, f"Data: {dados['emissao'] or '—'}")
+    y -= 16
+    pdf.setFont("Helvetica-Bold", 13)
+    pdf.drawString(esq, y, f"Valor: R$ {format_valor(dados['valor'])}")
+    y -= 18
+
+    pessoa = dados["pessoa"]
+    documento = f" ({dados['documento']})" if dados["documento"] else ""
+    referencia = f"{dados['tipo']} nº {dados['numero']}".strip()
+    texto = (
+        f"Recebi(emos) de {pessoa}{documento} a importância de "
+        f"R$ {format_valor(dados['valor'])} ({valor_por_extenso(dados['valor'])})"
+        + (f", referente a {referencia}." if referencia else ".")
+    )
+    y = _paragrafo_pdf(pdf, texto, esq, y, largura_texto, 10, 13)
+    y -= 4
+
+    resumo = [f"Parcelas: {dados['parcelas_qtd']}"]
+    if dados["forma"]:
+        resumo.insert(0, f"Forma: {dados['forma']}")
+    if dados["condicao"]:
+        resumo.append(f"Condição: {dados['condicao']}")
+    pdf.setFont("Helvetica", 10)
+    pdf.setFillColor(colors.black)
+    pdf.drawString(esq, y, "     ".join(resumo))
+    y -= 14
+
+    if dados["parcelas"]:
+        itens = "   ".join(
+            f"{numero}/{dados['parcelas_qtd']} R$ {format_valor(valor)} venc {venc}"
+            for numero, valor, venc in dados["parcelas"][:8]
+        )
+        y = _paragrafo_pdf(pdf, f"Vencimentos: {itens}", esq, y, largura_texto, 8.5, 11)
+    if dados["observacao"]:
+        y = _paragrafo_pdf(pdf, f"Observação: {dados['observacao']}", esq, y, largura_texto, 9, 12)
+
+    assinatura = base + 24
+    pdf.setStrokeColor(colors.HexColor("#333333"))
+    pdf.setLineWidth(0.8)
+    pdf.line(esq, assinatura, esq + 90 * mm, assinatura)
+    pdf.setFont("Helvetica", 9)
+    pdf.setFillColor(colors.black)
+    pdf.drawString(esq, assinatura - 11, pessoa)
+    pdf.setFillColor(colors.HexColor("#666666"))
+    pdf.drawRightString(dirr, base, f"Emitido em {format_data(hoje_sp())}")
+
+
+def _paragrafo_pdf(pdf, texto, x, y, largura, tamanho, altura_linha) -> float:
+    pdf.setFont("Helvetica", tamanho)
+    linha = ""
+    for palavra in str(texto).split():
+        teste = f"{linha} {palavra}".strip()
+        if pdf.stringWidth(teste, "Helvetica", tamanho) <= largura:
+            linha = teste
+        else:
+            pdf.drawString(x, y, linha)
+            y -= altura_linha
+            linha = palavra
+    if linha:
+        pdf.drawString(x, y, linha)
+        y -= altura_linha
+    return y
+
+
+def recibo_pdf_bytes(dados: dict) -> bytes:
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.units import mm
+    from reportlab.pdfgen import canvas
+
+    buffer = BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=A4)
+    largura, altura = A4
+    meia = altura / 2
+    _via_recibo(pdf, 0, meia, largura, meia, dados, "1ª via")
+    _via_recibo(pdf, 0, 0, largura, meia, dados, "2ª via")
+    pdf.setStrokeColor(colors.HexColor("#999999"))
+    pdf.setDash(2, 3)
+    pdf.line(8 * mm, meia, largura - 8 * mm, meia)
+    pdf.setDash()
+    pdf.showPage()
+    pdf.save()
+    return buffer.getvalue()
+
+
+def handle_recibo_pdf_get(handler) -> None:
+    app = ui()
+    item_id = app.parse_record_id(handler.query().get("id", ""))
+    dados = None
+    if item_id is not None:
+        with app.connect() as conn:
+            dados = dados_recibo(conn, item_id)
+    if dados is None:
+        handler.send_html(404, app.page("Recibo", "<h1>Recibo não encontrado</h1>", logged=True))
+        return
+    try:
+        body = recibo_pdf_bytes(dados)
+    except Exception:
+        handler.send_html(500, app.page("Recibo", "<h1>Não foi possível gerar o PDF do recibo.</h1>", logged=True))
+        return
+    nome = re.sub(r"[^A-Za-z0-9._-]", "_", f"recibo-{dados['numero']}") or "recibo"
+    usuario = app.VIEWER.get()
+    if usuario:
+        from painel import registrar_direto
+        registrar_direto(
+            usuario, "visualizacao", "Recibo (PDF)", str(item_id),
+            "Baixou o recibo em PDF (2 vias)", app.client_ip(handler),
+        )
+    handler.send_response(200)
+    handler.send_header("Content-Type", "application/pdf")
+    handler.send_header("Content-Disposition", f'attachment; filename="{nome}.pdf"')
+    handler.add_security_headers()
+    handler.send_header("Content-Length", str(len(body)))
+    handler.end_headers()
+    handler.wfile.write(body)
 
 
 def recibos_page(conn, editor: dict, aviso: str, erro: str, resumo: dict | None) -> bytes:
@@ -2713,6 +3858,10 @@ def recibos_page(conn, editor: dict, aviso: str, erro: str, resumo: dict | None)
     tipos, pessoas, formas, condicoes = carregar_apoio(conn, "pagar")
     tipos = [item for item in tipos if prefixo_numero_automatico(item[1], item[2])]
     errors = editor.get("errors") or {}
+    empresas = [
+        (item_id, nome, "")
+        for item_id, nome in conn.execute("SELECT id, nome FROM empresa ORDER BY nome, id")
+    ]
     planos = [
         (item_id, f"{codigo} · {nome}", "")
         for item_id, codigo, nome in conn.execute(
@@ -2749,7 +3898,8 @@ def recibos_page(conn, editor: dict, aviso: str, erro: str, resumo: dict | None)
     form = f"""
 <form id="recibo" class="record-form finance-form" method="post" action="{RECIBOS_PATH}">
   <label>Tipo de documento<select name="tipo_documento_id" id="tipo-documento">{opcoes(opcoes_tipo, editor.get("tipo_documento_id", ""), "REC ou PRO")}</select>{app.field_error(errors, "tipo_documento_id")}</label>
-  <label class="span-2">Fornecedor<select name="pessoa_id">{opcoes(pessoas, editor.get("pessoa_id", ""), "Selecione")}</select>{app.field_error(errors, "pessoa_id")}</label>
+  <label>Empresa do grupo<select name="empresa_id">{opcoes(empresas, editor.get("empresa_id", ""), "Selecione a empresa")}</select>{app.field_error(errors, "empresa_id")}</label>
+  <label class="span-2">Fornecedor<select name="pessoa_id">{opcoes([(pid, rot, "") for pid, rot, _busca in pessoas], editor.get("pessoa_id", ""), "Selecione")}</select>{app.field_error(errors, "pessoa_id")}</label>
   <label>Número<input name="numero_documento" id="numero-documento" maxlength="40" placeholder="Se vazio, usa o ID" value="{app.esc(editor.get("numero_documento", ""))}">{app.field_error(errors, "numero_documento")}</label>
   <label>Valor total<input name="valor_total" id="valor-total" inputmode="decimal" placeholder="0,00" value="{app.esc(format_valor(editor.get("valor_total", "")) or editor.get("valor_total", ""))}" class="mask-valor">{app.field_error(errors, "valor_total")}</label>
   <label>Emissão<input name="data_emissao" id="emissao" placeholder="dd/mm/aaaa" value="{app.esc(editor.get("data_emissao", ""))}" class="mask-data">{app.field_error(errors, "data_emissao")}</label>
@@ -2873,51 +4023,59 @@ formRecibo.addEventListener("submit", (event) => {
   if (!lista.length) return;
   event.preventDefault();
   abrirConfirmacao(lista);
-}});
+});
 // Máscaras para recibos
-function mascararData(input) {{
+function mascararData(input) {
   let valor = input.value.replace(/\D/g, "");
   if (valor.length > 8) valor = valor.slice(0, 8);
-  if (valor.length <= 2) {{
+  if (valor.length <= 2) {
     input.value = valor;
-  }} else if (valor.length <= 4) {{
+  } else if (valor.length <= 4) {
     input.value = valor.slice(0, 2) + "/" + valor.slice(2);
-  }} else {{
-    input.value = valor.slice(0, 2) + "/" + valor.slice(2, 4) + "/" + valor.slice(4);
-  }}
-}}
-function mascararValor(input) {{
-  const original = input.value;
-  let valor = input.value.replace(/\D/g, "");
-  if (!valor) {{
+  } else {
+    let ano = valor.slice(4);
+    if (ano.length === 2) ano = "20" + ano;
+    input.value = valor.slice(0, 2) + "/" + valor.slice(2, 4) + "/" + ano;
+  }
+}
+function mascararValor(input) {
+  const original = input.value.trim();
+  if (!original) {
     input.value = "";
     return;
-  }}
+  }
   const neg = original.startsWith("-");
-  const inteiro = valor.slice(0, -2) || "0";
-  const frac = (valor.slice(-2) || "00").padStart(2, "0");
-  const formatado = (neg ? "-" : "") + parseInt(inteiro).toLocaleString("pt-BR") + "," + frac;
-  input.value = formatado;
-}}
-document.querySelectorAll(".mask-data").forEach((input) => {{
+  const corpo = original.replace(/^-/, "");
+  if (corpo.includes(",")) {
+    const partes = corpo.split(",");
+    const inteiro = partes[0].replace(/\D/g, "") || "0";
+    const decimal = (partes[1] || "").replace(/\D/g, "").slice(0, 2).padEnd(2, "0");
+    input.value = (neg ? "-" : "") + parseInt(inteiro, 10).toLocaleString("pt-BR") + "," + decimal;
+  } else {
+    const inteiro = corpo.replace(/\D/g, "");
+    if (!inteiro) { input.value = ""; return; }
+    input.value = (neg ? "-" : "") + parseInt(inteiro, 10).toLocaleString("pt-BR") + ",00";
+  }
+}
+document.querySelectorAll(".mask-data").forEach((input) => {
   input.addEventListener("blur", () => mascararData(input));
-}});
-document.querySelectorAll(".mask-valor").forEach((input) => {{
+});
+document.querySelectorAll(".mask-valor").forEach((input) => {
   input.addEventListener("blur", () => mascararValor(input));
-}});
+});
 // Aplicar máscaras aos inputs de parcelas dinamicamente gerados
 const originalGerarParcelas = window.gerarParcelas;
-window.gerarParcelas = function() {{
+window.gerarParcelas = function() {
   originalGerarParcelas.call(this);
-  document.querySelectorAll("#parcelas input[name^=parcela_vencimento_]").forEach((inp) => {{
+  document.querySelectorAll("#parcelas input[name^=parcela_vencimento_]").forEach((inp) => {
     inp.classList.add("mask-data");
     inp.addEventListener("blur", () => mascararData(inp));
-  }});
-  document.querySelectorAll("#parcelas input[name^=parcela_valor_]").forEach((inp) => {{
+  });
+  document.querySelectorAll("#parcelas input[name^=parcela_valor_]").forEach((inp) => {
     inp.classList.add("mask-valor");
     inp.addEventListener("blur", () => mascararValor(inp));
-  }});
-}};
+  });
+};
 </script>
 """
     body = f"""
@@ -3020,11 +4178,17 @@ def handle_financeiro_get(handler, path: str) -> None:
     if path == PESSOAS_PATH:
         handle_pessoas_get(handler)
         return
+    if path == EMPRESAS_PATH:
+        handle_empresas_get(handler)
+        return
     if path == PAGAR_PATH:
         handle_lancamento_get(handler, "pagar")
         return
     if path == RECEBER_PATH:
         handle_lancamento_get(handler, "receber")
+        return
+    if path == RECIBO_PDF_PATH:
+        handle_recibo_pdf_get(handler)
         return
     if path == RECIBOS_PATH:
         handle_recibos_get(handler)
@@ -3041,6 +4205,9 @@ def handle_financeiro_get(handler, path: str) -> None:
 def handle_financeiro_post(handler, path: str, form: dict) -> None:
     if path == PESSOAS_PATH:
         handle_pessoas_post(handler, form)
+        return
+    if path == EMPRESAS_PATH:
+        handle_empresas_post(handler, form)
         return
     if path == PAGAR_PATH:
         handle_lancamento_post(handler, form, "pagar")

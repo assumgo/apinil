@@ -143,6 +143,19 @@ CREATE TABLE IF NOT EXISTS pessoa_endereco (
     CONSTRAINT pessoa_endereco_uniq UNIQUE (pessoa_id, tipo)
 );
 
+CREATE TABLE IF NOT EXISTS empresa (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    tipo text NOT NULL DEFAULT 'J',
+    documento text NOT NULL DEFAULT '',
+    nome text NOT NULL,
+    fantasia text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT empresa_tipo_chk CHECK (tipo IN ('F', 'J'))
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS empresa_documento_idx ON empresa (documento);
+
 CREATE TABLE IF NOT EXISTS lancamento (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     natureza text NOT NULL,
@@ -253,6 +266,12 @@ ALTER TABLE lancamento ADD COLUMN IF NOT EXISTS plano_conta_id bigint REFERENCES
 
 ALTER TABLE lancamento ADD COLUMN IF NOT EXISTS centro_custo_id bigint REFERENCES centro_custo (id);
 
+ALTER TABLE lancamento ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+
+ALTER TABLE lancamento ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+
+ALTER TABLE lancamento ADD COLUMN IF NOT EXISTS empresa_id bigint REFERENCES empresa (id);
+
 ALTER TABLE titulo ADD COLUMN IF NOT EXISTS plano_conta_id bigint REFERENCES plano_conta (id);
 
 ALTER TABLE titulo ADD COLUMN IF NOT EXISTS centro_custo_id bigint REFERENCES centro_custo (id);
@@ -276,3 +295,34 @@ CREATE TABLE IF NOT EXISTS auditoria (
 );
 
 CREATE INDEX IF NOT EXISTS auditoria_created_idx ON auditoria (created_at DESC);
+
+ALTER TABLE titulo ADD COLUMN IF NOT EXISTS valor_baixado numeric(14,2) NOT NULL DEFAULT 0;
+
+ALTER TABLE titulo DROP CONSTRAINT IF EXISTS titulo_status_chk;
+
+ALTER TABLE titulo ADD CONSTRAINT titulo_status_chk CHECK (status IN ('aberto', 'parcial', 'baixado'));
+
+UPDATE titulo SET valor_baixado = valor WHERE status = 'baixado' AND valor_baixado = 0;
+
+CREATE TABLE IF NOT EXISTS titulo_baixa (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    titulo_id bigint NOT NULL REFERENCES titulo (id) ON DELETE CASCADE,
+    tipo text NOT NULL DEFAULT 'baixa',
+    valor numeric(14,2) NOT NULL,
+    data date NOT NULL,
+    forma_pagamento_id bigint REFERENCES forma_pagamento (id),
+    conta_id bigint REFERENCES conta (id) ON DELETE SET NULL,
+    conta text NOT NULL DEFAULT '',
+    observacao text NOT NULL DEFAULT '',
+    usuario text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT titulo_baixa_tipo_chk CHECK (tipo IN ('baixa', 'estorno'))
+);
+
+CREATE INDEX IF NOT EXISTS titulo_baixa_titulo_idx ON titulo_baixa (titulo_id, created_at);
+
+INSERT INTO titulo_baixa (titulo_id, tipo, valor, data, forma_pagamento_id, conta_id, conta, observacao)
+SELECT t.id, 'baixa', t.valor, COALESCE(t.data_baixa, CURRENT_DATE), t.forma_pagamento_id, t.conta_id, t.conta, 'Baixa migrada'
+FROM titulo t
+WHERE t.status = 'baixado' AND t.valor_baixado > 0
+  AND NOT EXISTS (SELECT 1 FROM titulo_baixa b WHERE b.titulo_id = t.id);
