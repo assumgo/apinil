@@ -2,6 +2,18 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.18 — 2026-12-15
+
+- Cadastro de **Empresas** do grupo (física/jurídica) e escolha **obrigatória** da empresa em recibos, contas a pagar e a receber.
+- Filtro de **Empresa** nas telas de contas a pagar, contas a receber e títulos.
+- Filtro de **Pessoa** (contas e títulos) com busca por nome/CNPJ (combobox), igual ao campo Fornecedor.
+- Contas a pagar/receber: **parcelas expansíveis** com título e status; **baixa parcial** e **estorno** com histórico em `titulo_baixa` e auditoria.
+- **Nova entrada** em janela (modal) mais larga e baixa; importação de XML/PDF com "Ler arquivo"; popup de sucesso que zera o formulário.
+- Recibos: geração de **PDF com 2 vias A5 em folha A4**; correção do JavaScript da tela; máscaras de valor/data.
+- Títulos: **totalizador** (quantidade e valor), filtro de **status**, alinhamento do botão Baixar e correção das larguras da subgrid.
+- Máscaras de **data** (ano com 4 dígitos) e **valor** (decimal só quando digita vírgula).
+- **Controle de versão** exibido no menu lateral da área restrita.
+
 ## 0.8.0 — 2026-12-04
 
 - Merge do código de produção na main: site estático completo (215+ arquivos), aplicação de contas (app.py, financeiro.py, painel.py, bancos.py) e schema do banco.
