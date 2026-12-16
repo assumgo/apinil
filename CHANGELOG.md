@@ -2,6 +2,13 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.19 — 2026-12-16
+
+- Menu lateral: **fonte reduzida** (~25%) nos itens e rótulos de grupo.
+- Relatórios (Títulos em aberto/baixados): filtro de **Empresa**, campo **Pessoa** com combobox de busca, **coluna Empresa** na grade e **totalizador** (quantidade e valor) com fonte em destaque.
+- **Backup corrigido**: instalado o `pg_dump` (cliente PostgreSQL 18) na imagem, volume persistente para os arquivos (`./backups`) e versão registrada no manifesto.
+- Vídeo **passo a passo dos menus** (`apinil-passo-a-passo.mp4`).
+
 ## 0.9.18 — 2026-12-15
 
 - Cadastro de **Empresas** do grupo (física/jurídica) e escolha **obrigatória** da empresa em recibos, contas a pagar e a receber.

@@ -67,7 +67,13 @@ def versao_app() -> str:
     for path in (aqui.parent / "VERSION", aqui.parent.parent / "VERSION"):
         if path.is_file():
             return path.read_text(encoding="utf-8").strip()[:40]
-    return os.environ.get("APP_VERSION", "").strip()[:40]
+    versao = os.environ.get("APP_VERSION", "").strip()[:40]
+    if versao:
+        return versao
+    try:
+        return str(getattr(ui(), "APP_VERSION", "")).strip()[:40]
+    except Exception:
+        return ""
 
 
 def reais(valor) -> str:
