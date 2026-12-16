@@ -28,7 +28,7 @@ MAX_FORM_BYTES = 64 * 1024
 MAX_UPLOAD_BYTES = 4 * 1024 * 1024
 MAX_WORKERS = 8
 REQUEST_TIMEOUT = 20
-APP_VERSION = "0.9.18"
+APP_VERSION = "0.9.19"
 THROTTLE_WINDOW = timedelta(minutes=15)
 LOGIN_PAIR_LIMIT = 5
 LOGIN_USER_LIMIT = 10
@@ -784,16 +784,16 @@ html[data-theme="dark"] .app-side { background: #18211c; }
 .side { display: flex; flex-direction: column; gap: 4px; overflow: auto; }
 .side a, .nav-label {
   display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink);
-  border-radius: 10px; padding: 9px 12px; font-weight: 600;
+  border-radius: 10px; padding: 9px 12px; font-weight: 600; font-size: 11px;
 }
-.nav-label { margin: 14px 0 2px; color: var(--muted); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+.nav-label { margin: 14px 0 2px; color: var(--muted); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
 .side a:hover { background: #e7f3ec; }
 html[data-theme="dark"] .side a:hover { background: #24302a; }
 .side a[aria-current="page"] { background: #e5f3ea; color: var(--green-dark); }
 html[data-theme="dark"] .side a[aria-current="page"] { background: #234233; color: var(--green); }
 .side button.nav-toggle {
   width: 100%; margin: 14px 0 2px; padding: 9px 12px; background: transparent; color: var(--muted);
-  border-radius: 10px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  border-radius: 10px; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
   display: flex; align-items: center; gap: 8px; text-align: left; cursor: pointer;
 }
 .side button.nav-toggle .chev { margin-left: auto; transition: transform .15s ease; }
@@ -1152,7 +1152,7 @@ html[data-theme="dark"] button.link-danger { color: #ffb4b4; }
 .baixa-bar td.row-actions { vertical-align: middle; white-space: nowrap; }
 .report-filters {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .8fr) minmax(0, 1.2fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .7fr) minmax(0, .9fr) minmax(0, 1.1fr) auto;
   gap: 8px 12px;
   align-items: start;
   margin: 0 0 12px;

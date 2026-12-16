@@ -22,4 +22,5 @@ services:
         required: true
     volumes:
       - ./public:/public:ro
+      - ./backups:/var/lib/apinil/backups
     restart: unless-stopped

@@ -3250,11 +3250,13 @@ document.querySelectorAll(".mask-valor").forEach((input) => input.addEventListen
 
 
 def filtros_do_relatorio(source: dict) -> dict:
+    empresa = (source.get("empresa") or "").strip()[:20]
     return {
         "de": (source.get("de") or "").strip()[:10],
         "ate": (source.get("ate") or "").strip()[:10],
         "natureza": (source.get("natureza") or "").strip(),
         "pessoa": (source.get("pessoa") or "").strip()[:80],
+        "empresa": empresa if empresa.isdigit() else "",
     }
 
 
@@ -3293,17 +3295,27 @@ def listar_relatorio(conn, status: str, filtros: dict):
         clauses.append("t.natureza = %s")
         params.append(filtros["natureza"])
     if filtros["pessoa"]:
-        like = "%" + filtros["pessoa"].replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        clauses.append("coalesce(p.nome, '') ILIKE %s ESCAPE '\\'")
-        params.append(like)
+        if str(filtros["pessoa"]).isdigit():
+            clauses.append("t.pessoa_id = %s")
+            params.append(int(filtros["pessoa"]))
+        else:
+            like = "%" + filtros["pessoa"].replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            clauses.append("coalesce(p.nome, '') ILIKE %s ESCAPE '\\'")
+            params.append(like)
+    if filtros.get("empresa"):
+        clauses.append("l.empresa_id = %s")
+        params.append(int(filtros["empresa"]))
     return conn.execute(
         f"""
         SELECT t.natureza, p.nome, t.numero_documento, t.numero_parcela,
                COUNT(*) OVER (PARTITION BY t.lancamento_id),
-               t.valor, t.vencimento, t.data_baixa, fp.descricao, t.conta, t.valor_baixado
+               t.valor, t.vencimento, t.data_baixa, fp.descricao, t.conta, t.valor_baixado,
+               coalesce(e.nome, '')
         FROM titulo t
         LEFT JOIN pessoa p ON p.id = t.pessoa_id
         LEFT JOIN forma_pagamento fp ON fp.id = t.forma_pagamento_id
+        LEFT JOIN lancamento l ON l.id = t.lancamento_id
+        LEFT JOIN empresa e ON e.id = l.empresa_id
         WHERE {" AND ".join(clauses)}
         ORDER BY {coluna}, t.id
         """,
@@ -3311,7 +3323,7 @@ def listar_relatorio(conn, status: str, filtros: dict):
     ).fetchall()
 
 
-def relatorio_page(status: str, rows, filtros: dict, erros: dict) -> bytes:
+def relatorio_page(conn, status: str, rows, filtros: dict, erros: dict) -> bytes:
     app = ui()
     aberto = status == "aberto"
     path = "/restrito/relatorios/titulos-em-aberto" if aberto else "/restrito/relatorios/titulos-baixados"
@@ -3323,9 +3335,20 @@ def relatorio_page(status: str, rows, filtros: dict, erros: dict) -> bytes:
         f'<option value="pagar"{" selected" if natureza == "pagar" else ""}>Pagar</option>'
         f'<option value="receber"{" selected" if natureza == "receber" else ""}>Receber</option>'
     )
+    empresas = [
+        (item_id, nome, "")
+        for item_id, nome in conn.execute("SELECT id, nome FROM empresa ORDER BY nome, id")
+    ]
+    pessoas_filtro = [
+        (pid, f"{nome} · {format_documento(doc)}", f"{sem_acento(nome or '')} {only_digits(doc or '')}".strip())
+        for pid, nome, doc in conn.execute("SELECT id, nome, documento FROM pessoa ORDER BY nome, id")
+    ]
     body_rows = []
     total = Decimal("0.00")
-    for item_natureza, nome, numero, parcela, qtde, valor, vencimento, data_baixa, forma, conta, valor_baixado in rows:
+    for (
+        item_natureza, nome, numero, parcela, qtde, valor, vencimento, data_baixa,
+        forma, conta, valor_baixado, empresa_nome,
+    ) in rows:
         valor = valor or Decimal("0.00")
         valor_baixado = valor_baixado or Decimal("0.00")
         saldo = saldo_do_titulo(valor, valor_baixado)
@@ -3343,22 +3366,28 @@ def relatorio_page(status: str, rows, filtros: dict, erros: dict) -> bytes:
         body_rows.append(
             "<tr>"
             f"<td>{'Pagar' if item_natureza == 'pagar' else 'Receber'}</td>"
+            f"<td>{app.esc(empresa_nome or '—')}</td>"
             f"<td><strong>{app.esc(nome or '—')}</strong><br><span class='hint'>{app.esc(numero)}</span></td>"
             f"<td>{parcela}/{qtde}</td>"
             f"<td class='num'>{app.esc(format_valor(valor))}</td>"
             f"{datas}{extra}</tr>"
         )
-    cabeca = "<th>Natureza</th><th>Pessoa</th><th>Parcela</th><th class='num'>Valor</th><th>Vencimento</th>"
+    cabeca = "<th>Natureza</th><th>Empresa</th><th>Pessoa</th><th>Parcela</th><th class='num'>Valor</th><th>Vencimento</th>"
     if aberto:
         cabeca += "<th class='num'>Saldo</th>"
     else:
         cabeca += "<th class='num'>Baixado</th><th>Baixa</th><th>Forma</th><th>Conta</th>"
     vazio = "Nenhum título em aberto." if aberto else "Nenhum título baixado."
-    colspan = 9 if not aberto else 6
+    colspan = 10 if not aberto else 7
     table = (
         f"<table class='grid'><thead><tr>{cabeca}</tr></thead><tbody>"
         + ("".join(body_rows) or f"<tr><td colspan='{colspan}'>{vazio}</td></tr>")
         + "</tbody></table>"
+    )
+    rotulo_titulos = "1 título" if len(rows) == 1 else f"{len(rows)} títulos"
+    totalizador = (
+        f'<span class="grid-total">{app.esc(rotulo_titulos)} · '
+        f'Total <b>{app.esc(format_valor(total))}</b></span>'
     )
     body = f"""
 <header class="page-head">
@@ -3367,16 +3396,18 @@ def relatorio_page(status: str, rows, filtros: dict, erros: dict) -> bytes:
   <p class="lede">{"Títulos que ainda estão em aberto." if aberto else "Títulos já pagos ou recebidos."}</p>
 </header>
 <section class="panel">
-  <div class="panel-head"><h2>{app.esc(title)}</h2><span>{"1 título" if len(rows) == 1 else f"{len(rows)} títulos"} · {app.esc(format_valor(total))}</span></div>
+  <div class="panel-head"><h2>{app.esc(title)}</h2>{totalizador}</div>
   <form class="report-filters" method="get" action="{path}">
     <label>{data_label} de<input name="de" placeholder="dd/mm/aaaa" value="{app.esc(filtros.get("de", ""))}">{app.field_error(erros, "de")}</label>
     <label>{data_label} até<input name="ate" placeholder="dd/mm/aaaa" value="{app.esc(filtros.get("ate", ""))}">{app.field_error(erros, "ate")}</label>
     <label>Natureza<select name="natureza">{opcoes_natureza}</select>{app.field_error(erros, "natureza")}</label>
-    <label>Pessoa<input name="pessoa" value="{app.esc(filtros.get("pessoa", ""))}"></label>
+    <label>Empresa<select name="empresa">{opcoes(empresas, filtros.get("empresa", ""), "Todas")}</select></label>
+    <label>Pessoa{pessoa_combo(pessoas_filtro, filtros.get("pessoa", ""), "Todas", "pessoa")}</label>
     <div class="report-action"><button type="submit">Pesquisar</button></div>
   </form>
   <div class="grid-wrap">{table}</div>
 </section>
+<script>{COMBO_JS}</script>
 """
     return app.page(title, body, logged=True, current=path)
 
@@ -3386,7 +3417,7 @@ def handle_relatorio_get(handler, status: str) -> None:
     erros = erros_do_relatorio(filtros)
     with ui().connect() as conn:
         rows = listar_relatorio(conn, status, filtros)
-        payload = relatorio_page(status, rows, filtros, erros)
+        payload = relatorio_page(conn, status, rows, filtros, erros)
     handler.send_html(200, payload)
 
 
