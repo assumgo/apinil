@@ -2,6 +2,10 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.21 — 2026-12-16
+
+- **Correção**: a baixa individual de título (botão **"Baixar"**) falhava com "Informe um valor de baixa maior que zero" por conflito de nome no formulário (o campo `valor` do filtro vinha antes do `valor` da baixa). O campo da baixa passou a ser `valor_baixa`.
+
 ## 0.9.20 — 2026-12-16
 
 - **Cadastro de Contas**: novo campo **Empresa** (a qual empresa do grupo a conta pertence) e **coluna Empresa** na grade. O formulário foi compactado para caber o novo campo sem aumentar o espaço.
