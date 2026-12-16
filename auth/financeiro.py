@@ -3143,7 +3143,7 @@ def titulos_page(conn, rows, filtros: dict, erros: dict, aviso: str, erro: str, 
     <p class="hint" id="baixa-info"></p>
     <div class="baixa-fields">
       <label>Data da baixa<input name="data_baixa" placeholder="dd/mm/aaaa" value="{app.esc(data_valor)}" class="mask-data">{app.field_error(errors, "data_baixa")}</label>
-      <label>Valor<input name="valor" id="baixa-valor" inputmode="decimal" placeholder="0,00" class="mask-valor" value="{app.esc(baixa.get('valor', ''))}">{app.field_error(errors, "valor")}</label>
+      <label>Valor<input name="valor_baixa" id="baixa-valor" inputmode="decimal" placeholder="0,00" class="mask-valor" value="{app.esc(baixa.get('valor', ''))}">{app.field_error(errors, "valor")}</label>
       <label>Forma<select name="forma_pagamento_id">{opcoes(formas, baixa.get("forma", ""), "Selecione")}</select>{app.field_error(errors, "forma_pagamento_id")}</label>
       <label>Conta<select name="conta_id">{opcoes(contas, baixa.get("conta_id", ""), "Selecione")}</select>{app.field_error(errors, "conta_id")}</label>
     </div>
@@ -3445,7 +3445,7 @@ def handle_titulos_post(handler, form: dict) -> None:
         "data": str(form.get("data_baixa", "") or "").strip(),
         "forma": str(form.get("forma_pagamento_id", "") or "").strip(),
         "conta_id": str(form.get("conta_id", "") or "").strip(),
-        "valor": str(form.get("valor", "") or "").strip(),
+        "valor": str(form.get("valor_baixa", "") or "").strip(),
         "titulo_id": str(form.get("titulo_id", "") or "").strip(),
         "ids": ids_marcados(form),
         "abrir": False,
