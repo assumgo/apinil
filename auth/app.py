@@ -28,7 +28,7 @@ MAX_FORM_BYTES = 64 * 1024
 MAX_UPLOAD_BYTES = 4 * 1024 * 1024
 MAX_WORKERS = 8
 REQUEST_TIMEOUT = 20
-APP_VERSION = "0.9.19"
+APP_VERSION = "0.9.20"
 THROTTLE_WINDOW = timedelta(minutes=15)
 LOGIN_PAIR_LIMIT = 5
 LOGIN_USER_LIMIT = 10
@@ -1103,6 +1103,11 @@ html[data-theme="dark"] .finance-list table.parcelas-sub th { background: rgba(2
 .text-link { color: var(--muted); font-weight: 600; text-decoration: none; text-align: center; }
 .banco-fields { display: grid; gap: 12px; }
 .banco-fields[hidden] { display: none; }
+/* Formulário de contas: espaçamento compacto para caber o campo Empresa. */
+#conta-form { gap: 7px; }
+#conta-form .banco-fields { gap: 7px; }
+#conta-form > label, #conta-form .banco-fields > label { gap: 3px; }
+#conta-form input:not([type="hidden"]), #conta-form select { padding: 8px 12px; }
 .record-form textarea { min-height: 96px; resize: vertical; }
 .record-form input[readonly] { color: var(--muted); }
 .checkline { display: flex; align-items: center; justify-content: space-between; color: var(--ink); }
@@ -1800,27 +1805,28 @@ def codigo_da_conta(tipo: str, banco: str, agencia: str, numero: str) -> str:
 
 
 def list_contas(conn, q: str):
-    columns = "id, tipo, banco, agencia, agencia_nome, numero, modalidade"
-    order = "ORDER BY tipo DESC, banco, agencia, numero, id"
+    columns = "c.id, c.tipo, c.banco, c.agencia, c.agencia_nome, c.numero, c.modalidade, coalesce(e.nome, '')"
+    base = "FROM conta c LEFT JOIN empresa e ON e.id = c.empresa_id"
+    order = "ORDER BY c.tipo DESC, c.banco, c.agencia, c.numero, c.id"
     if not q:
-        return conn.execute(f"SELECT {columns} FROM conta {order}").fetchall()
+        return conn.execute(f"SELECT {columns} {base} {order}").fetchall()
     pattern = like_pattern(q)
     codigos = [code for code, name in BANCOS if q.casefold() in name.casefold() or q in code]
-    banco_filtro = " OR banco = ANY(%s)" if codigos else ""
+    banco_filtro = " OR c.banco = ANY(%s)" if codigos else ""
     params = [pattern, pattern, pattern, pattern, pattern, pattern, pattern]
     if codigos:
         params.append(codigos)
     return conn.execute(
         f"""
         SELECT {columns}
-        FROM conta
-        WHERE banco ILIKE %s ESCAPE '\\'
-           OR agencia ILIKE %s ESCAPE '\\'
-           OR agencia_nome ILIKE %s ESCAPE '\\'
-           OR numero ILIKE %s ESCAPE '\\'
-           OR tipo ILIKE %s ESCAPE '\\'
-           OR modalidade ILIKE %s ESCAPE '\\'
-           OR nome ILIKE %s ESCAPE '\\'
+        {base}
+        WHERE c.banco ILIKE %s ESCAPE '\\'
+           OR c.agencia ILIKE %s ESCAPE '\\'
+           OR c.agencia_nome ILIKE %s ESCAPE '\\'
+           OR c.numero ILIKE %s ESCAPE '\\'
+           OR c.tipo ILIKE %s ESCAPE '\\'
+           OR c.modalidade ILIKE %s ESCAPE '\\'
+           OR c.nome ILIKE %s ESCAPE '\\'
            {banco_filtro}
         {order}
         """,
@@ -1831,7 +1837,7 @@ def list_contas(conn, q: str):
 def get_conta(conn, item_id: int):
     return conn.execute(
         """
-        SELECT id, tipo, banco, agencia, agencia_nome, numero, modalidade
+        SELECT id, tipo, banco, agencia, agencia_nome, numero, modalidade, empresa_id
         FROM conta
         WHERE id = %s
         """,
@@ -2196,12 +2202,14 @@ def opcoes_banco(selected: str) -> str:
     return "".join(parts)
 
 
-def contas_page(*, rows, q: str, aviso: str, erro: str, editor: dict | None) -> bytes:
+def contas_page(*, rows, q: str, aviso: str, erro: str, editor: dict | None, empresas=None) -> bytes:
+    empresas = empresas or []
     if editor is None:
         editor = {
             "titulo": "Nova conta",
             "id": "",
             "tipo": "Externo",
+            "empresa_id": "",
             "banco": "",
             "agencia": "",
             "agencia_nome": "",
@@ -2213,6 +2221,10 @@ def contas_page(*, rows, q: str, aviso: str, erro: str, editor: dict | None) -> 
     errors = editor.get("errors") or {}
     cancel = f'<a class="text-link" href="{esc(contas_url(q=q))}">Cancelar</a>' if not creating else ""
     ident = esc(editor.get("id") or "")
+    empresa_options = [f'<option value=""{"" if editor.get("empresa_id") else " selected"}>Selecione</option>']
+    for emp_id, emp_nome in empresas:
+        sel = " selected" if str(emp_id) == str(editor.get("empresa_id") or "") else ""
+        empresa_options.append(f'<option value="{esc(str(emp_id))}"{sel}>{esc(emp_nome)}</option>')
     tipos = []
     for tipo in TIPOS_CONTA:
         selected = " selected" if editor.get("tipo") == tipo else ""
@@ -2229,6 +2241,7 @@ def contas_page(*, rows, q: str, aviso: str, erro: str, editor: dict | None) -> 
   <input type="hidden" name="q" value="{esc(q)}">
   <label>ID<input value="{ident}" readonly tabindex="-1" placeholder="Gerado ao salvar"></label>
   <label>Tipo<select name="tipo" required>{"".join(tipos)}</select>{field_error(errors, "tipo")}</label>
+  <label>Empresa<select name="empresa_id">{"".join(empresa_options)}</select>{field_error(errors, "empresa_id")}</label>
   <div class="banco-fields">
     <label>Banco<select name="banco">{opcoes_banco(editor.get("banco", ""))}</select>{field_error(errors, "banco")}</label>
     <label>Agência<input name="agencia" maxlength="7" value="{esc(editor.get("agencia", ""))}" placeholder="0001-0" autocomplete="off">{field_error(errors, "agencia")}</label>
@@ -2250,7 +2263,7 @@ sincronizarConta();
 </script>
 """
     body_rows = []
-    for item_id, tipo, banco, agencia, agencia_nome, numero, modalidade in rows:
+    for item_id, tipo, banco, agencia, agencia_nome, numero, modalidade, empresa_nome in rows:
         selected = " is-selected" if str(item_id) == str(editor.get("id") or "") else ""
         if tipo == "Interno":
             banco_texto, agencia_texto, nome_agencia, numero_texto, modalidade_texto = "—", "—", "—", "—", "Caixa"
@@ -2263,14 +2276,15 @@ sincronizarConta();
         body_rows.append(
             f'<tr class="{selected.strip()}">'
             f"<td>{esc('Interno' if tipo == 'Interno' else 'Externo')}</td>"
+            f"<td>{esc(empresa_nome or '—')}</td>"
             f"<td>{esc(banco_texto)}</td><td>{esc(agencia_texto)}</td><td>{esc(nome_agencia)}</td>"
             f"<td>{esc(numero_texto)}</td><td>{esc(modalidade_texto)}</td>"
             f"<td>{row_actions(CONTAS_PATH, item_id, q, 'Excluir esta conta?')}</td></tr>"
         )
     table = (
-        "<table class=\"grid\"><thead><tr><th>Tipo</th><th>Banco</th><th>Agência</th><th>Nome da agência</th>"
+        "<table class=\"grid\"><thead><tr><th>Tipo</th><th>Empresa</th><th>Banco</th><th>Agência</th><th>Nome da agência</th>"
         "<th>Número</th><th>Modalidade</th><th>Ações</th></tr></thead><tbody>"
-        + ("".join(body_rows) or '<tr><td colspan="7">Nenhuma conta encontrada.</td></tr>')
+        + ("".join(body_rows) or '<tr><td colspan="8">Nenhuma conta encontrada.</td></tr>')
         + "</tbody></table>"
     )
     body = screen(
@@ -3373,6 +3387,7 @@ class Handler(BaseHTTPRequestHandler):
                     "titulo": "Inserir conta",
                     "id": "",
                     "tipo": "Externo",
+                    "empresa_id": "",
                     "banco": "",
                     "agencia": "",
                     "agencia_nome": "",
@@ -3390,6 +3405,7 @@ class Handler(BaseHTTPRequestHandler):
                         "titulo": "Editar conta",
                         "id": str(row[0]),
                         "tipo": row[1],
+                        "empresa_id": str(row[7] or ""),
                         "banco": row[2],
                         "agencia": row[3],
                         "agencia_nome": row[4],
@@ -3398,7 +3414,8 @@ class Handler(BaseHTTPRequestHandler):
                         "errors": {},
                     }
             rows = list_contas(conn, q)
-        self.send_html(200, contas_page(rows=rows, q=q, aviso=aviso, erro=erro, editor=editor))
+            empresas = conn.execute("SELECT id, nome FROM empresa ORDER BY nome, id").fetchall()
+        self.send_html(200, contas_page(rows=rows, q=q, aviso=aviso, erro=erro, editor=editor, empresas=empresas))
 
     def handle_contas_post(self, form: dict[str, str]) -> None:
         acao = form.get("acao", "")
@@ -3436,6 +3453,7 @@ class Handler(BaseHTTPRequestHandler):
         agencia_nome = " ".join(form.get("agencia_nome", "").split())
         numero = "".join(form.get("numero", "").split())
         modalidade = form.get("modalidade", "").strip()
+        empresa_id = parse_record_id(form.get("empresa_id", ""))
         if tipo == "Interno":
             banco = agencia = agencia_nome = numero = modalidade = ""
         errors = validate_conta(tipo, banco, agencia, agencia_nome, numero, modalidade)
@@ -3443,6 +3461,7 @@ class Handler(BaseHTTPRequestHandler):
             "titulo": "Editar conta" if item_id else "Inserir conta",
             "id": str(item_id or ""),
             "tipo": tipo,
+            "empresa_id": str(empresa_id or ""),
             "banco": banco,
             "agencia": agencia,
             "agencia_nome": agencia_nome,
@@ -3469,21 +3488,21 @@ class Handler(BaseHTTPRequestHandler):
                         UPDATE conta
                         SET codigo_reduzido = %s, nome = %s, banco = %s, agencia = %s,
                             agencia_nome = %s, numero = %s, tipo = %s, modalidade = %s,
-                            updated_at = now()
+                            empresa_id = %s, updated_at = now()
                         WHERE id = %s
                         """,
-                        (codigo, nome, banco, agencia, agencia_nome, numero, tipo, modalidade, item_id),
+                        (codigo, nome, banco, agencia, agencia_nome, numero, tipo, modalidade, empresa_id, item_id),
                     )
                     aviso = "alterado"
                 else:
                     conn.execute(
                         """
                         INSERT INTO conta (
-                            codigo_reduzido, nome, banco, agencia, agencia_nome, numero, tipo, modalidade
+                            codigo_reduzido, nome, banco, agencia, agencia_nome, numero, tipo, modalidade, empresa_id
                         )
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                         """,
-                        (codigo, nome, banco, agencia, agencia_nome, numero, tipo, modalidade),
+                        (codigo, nome, banco, agencia, agencia_nome, numero, tipo, modalidade, empresa_id),
                     )
                     aviso = "incluido"
                 conn.commit()

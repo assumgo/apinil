@@ -234,6 +234,8 @@ CREATE TABLE IF NOT EXISTS conta (
 ALTER TABLE conta ADD COLUMN IF NOT EXISTS agencia_nome text NOT NULL DEFAULT '';
 ALTER TABLE conta ADD COLUMN IF NOT EXISTS modalidade text NOT NULL DEFAULT '';
 
+ALTER TABLE conta ADD COLUMN IF NOT EXISTS empresa_id bigint REFERENCES empresa (id);
+
 CREATE UNIQUE INDEX IF NOT EXISTS conta_codigo_lower_idx
     ON conta (lower(codigo_reduzido));
 CREATE UNIQUE INDEX IF NOT EXISTS conta_nome_lower_idx
