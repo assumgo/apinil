@@ -48,6 +48,7 @@ jobs:
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
           REF: ${{ github.event.release.tag_name || inputs.ref }}
           WEB_PORT: ${{ vars.WEB_PORT || '8080' }}
+          TLS_NAME: ${{ vars.TLS_NAME || secrets.DEPLOY_HOST }}
         run: |
           case "$REF" in
             ''|*[!A-Za-z0-9._/-]*) echo "Ref inválida: $REF"; exit 1 ;;
@@ -63,7 +64,7 @@ jobs:
             -o IdentitiesOnly=yes \
             -o BatchMode=yes \
             "$DEPLOY_USER@$DEPLOY_HOST" \
-            "sudo APP_DIR=/opt/apinil PORT='${WEB_PORT}' REF='${REF}' bash -s" <<'REMOTE'
+            "sudo APP_DIR=/opt/apinil PORT='${WEB_PORT}' REF='${REF}' TLS_NAME='${TLS_NAME}' bash -s" <<'REMOTE'
           set -euo pipefail
           APP_DIR="${APP_DIR:-/opt/apinil}"
           PORT="${PORT:-80}"
@@ -84,4 +85,11 @@ jobs:
           fi
           PORT="$PORT" docker compose up -d --build
           docker compose ps
+
+          # O site publicado só conta como no ar com TLS válido: certificado
+          # expirado foi exatamente o que passou despercebido antes. Folga curta
+          # apenas avisa aqui; a checagem diária é quem falha.
+          if [ -x deploy/tls/check-tls.sh ]; then
+            WARN_ONLY=1 ./deploy/tls/check-tls.sh "${TLS_NAME:?nome do certificado não informado}"
+          fi
           REMOTE

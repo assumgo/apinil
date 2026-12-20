@@ -2,6 +2,14 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.22 — 2026-12-20
+
+- **Correção**: o HTTPS do servidor estava com certificado expirado desde 12/12/2026. A camada TLS passou a ser versionada em `deploy/tls/`, com emissão e renovação automáticas e hook que recarrega o nginx após cada renovação.
+- Novo `deploy/tls/check-tls.sh`: verifica validade, confiança da cadeia e cobertura do nome, com janela de aviso proporcional à validade (certificado de IP vale 160 horas).
+- Novo workflow `tls.yml`: checagem diária do certificado publicado, para expiração não passar despercebida.
+- O deploy agora falha se o certificado publicado não estiver válido.
+- O vhost do host deixa de duplicar `X-Content-Type-Options` e `Referrer-Policy`, que já vinham do container.
+
 ## 0.9.21 — 2026-12-16
 
 - **Correção**: a baixa individual de título (botão **"Baixar"**) falhava com "Informe um valor de baixa maior que zero" por conflito de nome no formulário (o campo `valor` do filtro vinha antes do `valor` da baixa). O campo da baixa passou a ser `valor_baixa`.
