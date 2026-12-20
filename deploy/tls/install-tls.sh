@@ -73,20 +73,24 @@ nginx_reload() {
   "$NGINX_BIN" -t >/dev/null 2>&1 && "$NGINX_BIN" -s reload 2>/dev/null || true
 }
 
-# Os sites já habilitados competem com o nosso `server_name` na 443 (foi assim
-# que o certificado antigo ficou órfão). Guardamos uma cópia e desabilitamos.
+# Um servidor pode hospedar outros sites (este hospeda o sag.govidros.com.br).
+# Desabilitar todos os vhosts derrubaria esses sites, então por padrão nada é
+# tocado: só os que declararem o mesmo `server_name` deste certificado são
+# desabilitados, com cópia de segurança.
 if [ -d /etc/nginx/sites-enabled ]; then
   BACKUP="/etc/nginx/sites-enabled.apinil-backup-$(date +%Y%m%d%H%M%S)"
   moved=0
   for f in /etc/nginx/sites-enabled/*; do
     [ -e "$f" ] || continue
     [ "$(basename "$f")" = "apinil.conf" ] && continue
-    mkdir -p "$BACKUP"
-    mv "$f" "$BACKUP/"
-    echo "    site desabilitado: $(basename "$f") (cópia em $BACKUP)"
-    moved=1
+    if awk -v n="$NAME" '$1=="server_name"{for(i=2;i<=NF;i++){gsub(/;/,"",$i); if($i==n) found=1}} END{exit !found}' "$f" 2>/dev/null; then
+      mkdir -p "$BACKUP"
+      mv "$f" "$BACKUP/"
+      echo "    vhost com o mesmo server_name desabilitado: $(basename "$f") (cópia em $BACKUP)"
+      moved=1
+    fi
   done
-  [ "$moved" -eq 1 ] && echo "==> Sites antigos movidos para $BACKUP"
+  [ "$moved" -eq 0 ] && echo "==> Nenhum outro vhost usa o server_name $NAME; nada foi desabilitado"
 fi
 
 # A configuração final aponta para arquivos que ainda não existem na primeira
@@ -158,6 +162,21 @@ nginx -t || exit 1
 systemctl reload nginx 2>/dev/null || nginx -s reload
 HOOK
 chmod +x /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
+
+# A config de renovação pode ter um renew_hook próprio, que tem precedência
+# sobre o hook global. Neste servidor ele mandava recarregar o Apache, que não
+# roda — a renovação gravava o certificado novo e o nginx seguia servindo o
+# antigo até expirar. Corrigimos o hook gravado na config do certificado.
+RENEWAL_CONF="/etc/letsencrypt/renewal/$NAME.conf"
+if [ -f "$RENEWAL_CONF" ]; then
+  if grep -q "^renew_hook" "$RENEWAL_CONF"; then
+    echo "    renew_hook atual: $(grep '^renew_hook' "$RENEWAL_CONF")"
+    sed -i 's|^renew_hook.*|renew_hook = systemctl reload nginx|' "$RENEWAL_CONF"
+  else
+    sed -i '/^\[renewalparams\]/a renew_hook = systemctl reload nginx' "$RENEWAL_CONF"
+  fi
+  echo "    renew_hook corrigido para: systemctl reload nginx"
+fi
 
 systemctl enable --now nginx 2>/dev/null || true
 "$NGINX_BIN" -t
