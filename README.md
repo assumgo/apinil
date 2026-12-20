@@ -176,6 +176,10 @@ ssh -i ~/.ssh/apinil_deploy -p 2289 \
   "cd /opt/apinil && git pull && docker compose up -d --build"
 ```
 
+O usuário `apinil` é dono de `/opt/apinil` e pertence ao grupo `docker`, então
+não precisa de `sudo` para publicar. O sudo dele é restrito a `docker`,
+`systemctl reload|restart nginx`, `nginx` e `certbot` (ver `/etc/sudoers.d/apinil`).
+
 ---
 
 ## 🔐 HTTPS em Produção

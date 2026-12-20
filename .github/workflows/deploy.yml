@@ -64,7 +64,7 @@ jobs:
             -o IdentitiesOnly=yes \
             -o BatchMode=yes \
             "$DEPLOY_USER@$DEPLOY_HOST" \
-            "sudo APP_DIR=/opt/apinil WEB_PORT='${WEB_PORT}' REF='${REF}' TLS_NAME='${TLS_NAME}' bash -s" <<'REMOTE'
+            "APP_DIR=/opt/apinil WEB_PORT='${WEB_PORT}' REF='${REF}' TLS_NAME='${TLS_NAME}' bash -s" <<'REMOTE'
           set -euo pipefail
           APP_DIR="${APP_DIR:-/opt/apinil}"
           WEB_PORT="${WEB_PORT:-8080}"

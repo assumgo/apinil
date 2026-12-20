@@ -16,6 +16,7 @@ O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada ve
 - `check-tls.sh` reporta a causa real: certificado expirado deixa de aparecer como "cadeia não confiável" (o openssl reprova os dois casos).
 - **Causa raiz da expiração**: o `renew_hook` em `/etc/letsencrypt/renewal/104.161.32.245.conf` era `systemctl reload apache2`, e o Apache não roda nesse servidor. A renovação gravava o certificado novo no disco e o nginx continuava servindo o antigo até expirar. O instalador agora corrige esse hook.
 - O instalador não desabilita mais todos os vhosts do servidor: só os que declaram exatamente o mesmo `server_name` (o servidor também hospeda `sag.govidros.com.br`).
+- **Deploy sem root**: o usuário `apinil` passou a ser dono de `/opt/apinil` e membro do grupo `docker`, e o `deploy.yml` deixou de usar `sudo bash -s`. O sudo dele ficou restrito a `docker`, `nginx` e `certbot`. Antes havia `apinil ALL=(ALL) NOPASSWD: ALL` no `/etc/sudoers` e a entrada de `sudoers.d` era inócua.
 
 ## 0.9.21 — 2026-12-16
 
