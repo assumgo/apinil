@@ -17,6 +17,7 @@ O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada ve
 - **Causa raiz da expiração**: o `renew_hook` em `/etc/letsencrypt/renewal/104.161.32.245.conf` era `systemctl reload apache2`, e o Apache não roda nesse servidor. A renovação gravava o certificado novo no disco e o nginx continuava servindo o antigo até expirar. O instalador agora corrige esse hook.
 - O instalador não desabilita mais todos os vhosts do servidor: só os que declaram exatamente o mesmo `server_name` (o servidor também hospeda `sag.govidros.com.br`).
 - **Deploy sem root**: o usuário `apinil` passou a ser dono de `/opt/apinil` e membro do grupo `docker`, e o `deploy.yml` deixou de usar `sudo bash -s`. O sudo dele ficou restrito a `docker`, `nginx` e `certbot`. Antes havia `apinil ALL=(ALL) NOPASSWD: ALL` no `/etc/sudoers` e a entrada de `sudoers.d` era inócua.
+- **Headers duplicados na resposta**: o nginx do host reaplicava `X-Frame-Options`, `Content-Security-Policy`, `Referrer-Policy`, `X-Content-Type-Options` e `Strict-Transport-Security` que o auth e o web já enviavam. HSTS passou a usar `proxy_hide_header` + `add_header`, o que mantém exatamente um header e cobre também o site estático.
 
 ## 0.9.21 — 2026-12-16
 
