@@ -173,7 +173,7 @@ gh workflow run deploy.yml -f ref=main
 ssh -i ~/.ssh/apinil_deploy -p 2289 \
   -o StrictHostKeyChecking=yes \
   apinil@104.161.32.245 \
-  "cd /opt/apinil && git pull && PORT=80 docker compose up -d --build"
+  "cd /opt/apinil && git pull && docker compose up -d --build"
 ```
 
 ---
@@ -181,13 +181,9 @@ ssh -i ~/.ssh/apinil_deploy -p 2289 \
 ## 🔐 HTTPS em Produção
 
 O TLS fica no **nginx do host**, na frente dos containers. O proxy encaminha
-para `127.0.0.1:8080` (site) e `127.0.0.1:8090` (área restrita), então esses
-containers devem escutar apenas em loopback.
-
-> Pendente: o `docker-compose.yml` ainda publica o site como
-> `${PORT:-8080}:80`, que escuta em todas as interfaces e permite acessar o
-> sistema por HTTP puro, sem TLS. Trocar para `127.0.0.1:${PORT:-8080}:80`
-> fecha esse desvio.
+para `127.0.0.1:8080` (site) e `127.0.0.1:8090` (área restrita), e o
+`docker-compose.yml` publica o site apenas em loopback — nada do sistema fica
+acessível por HTTP puro de fora.
 
 Arquivos:
 

@@ -9,6 +9,9 @@ O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada ve
 - Novo workflow `tls.yml`: checagem diária do certificado publicado, para expiração não passar despercebida.
 - O deploy agora falha se o certificado publicado não estiver válido.
 - O vhost do host deixa de duplicar `X-Content-Type-Options` e `Referrer-Policy`, que já vinham do container.
+- **Segurança**: o `docker-compose.yml` passa a publicar o site em `127.0.0.1:${PORT:-8080}:80`. Antes escutava em todas as interfaces e permitia acessar o site e o `/restrito/` por HTTP puro, sem TLS.
+- Removido `deploy/apache-apinil.conf`, vhost do Apache que não corresponde mais à topologia (o proxy é o nginx do host).
+- `scripts/prepare-server.sh` e `scripts/install.sh` deixam de sugerir `PORT=80`, que agora conflita com o nginx do host.
 
 ## 0.9.21 — 2026-12-16
 

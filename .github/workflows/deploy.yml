@@ -64,10 +64,10 @@ jobs:
             -o IdentitiesOnly=yes \
             -o BatchMode=yes \
             "$DEPLOY_USER@$DEPLOY_HOST" \
-            "sudo APP_DIR=/opt/apinil PORT='${WEB_PORT}' REF='${REF}' TLS_NAME='${TLS_NAME}' bash -s" <<'REMOTE'
+            "sudo APP_DIR=/opt/apinil WEB_PORT='${WEB_PORT}' REF='${REF}' TLS_NAME='${TLS_NAME}' bash -s" <<'REMOTE'
           set -euo pipefail
           APP_DIR="${APP_DIR:-/opt/apinil}"
-          PORT="${PORT:-80}"
+          WEB_PORT="${WEB_PORT:-8080}"
           REF="${REF:?}"
           REPO="https://github.com/assumgo/apinil.git"
           if [ ! -d "$APP_DIR/.git" ]; then
@@ -83,7 +83,7 @@ jobs:
             echo "Ref não encontrada no GitHub: $REF"
             exit 1
           fi
-          PORT="$PORT" docker compose up -d --build
+          WEB_PORT="$WEB_PORT" docker compose up -d --build
           docker compose ps
 
           # O site publicado só conta como no ar com TLS válido: certificado
