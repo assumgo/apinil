@@ -12,6 +12,8 @@ O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada ve
 - **Segurança**: o `docker-compose.yml` passa a publicar o site em `127.0.0.1:${PORT:-8080}:80`. Antes escutava em todas as interfaces e permitia acessar o site e o `/restrito/` por HTTP puro, sem TLS.
 - Removido `deploy/apache-apinil.conf`, vhost do Apache que não corresponde mais à topologia (o proxy é o nginx do host).
 - `scripts/prepare-server.sh` e `scripts/install.sh` deixam de sugerir `PORT=80`, que agora conflita com o nginx do host.
+- O deploy não falha mais por causa do certificado: é justamente com o certificado quebrado que a correção precisa poder ser publicada. Ele apenas avisa; a checagem diária (`tls.yml`) é quem falha.
+- `check-tls.sh` reporta a causa real: certificado expirado deixa de aparecer como "cadeia não confiável" (o openssl reprova os dois casos).
 
 ## 0.9.21 — 2026-12-16
 

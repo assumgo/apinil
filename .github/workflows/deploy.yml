@@ -86,10 +86,12 @@ jobs:
           WEB_PORT="$WEB_PORT" docker compose up -d --build
           docker compose ps
 
-          # O site publicado só conta como no ar com TLS válido: certificado
-          # expirado foi exatamente o que passou despercebido antes. Folga curta
-          # apenas avisa aqui; a checagem diária é quem falha.
+          # O certificado é conferido, mas o deploy nunca falha por causa dele:
+          # é exatamente quando o certificado está quebrado que a correção
+          # precisa poder ser publicada. A checagem diária (tls.yml) é quem
+          # falha e avisa.
           if [ -x deploy/tls/check-tls.sh ]; then
-            WARN_ONLY=1 ./deploy/tls/check-tls.sh "${TLS_NAME:?nome do certificado não informado}"
+            ./deploy/tls/check-tls.sh "${TLS_NAME:-$DEPLOY_HOST}" \
+              || echo "AVISO: certificado TLS inválido ou vencendo; siga para deploy/tls/install-tls.sh" >&2
           fi
           REMOTE

@@ -12,8 +12,7 @@
 # A janela de aviso é proporcional à validade (WARN_PCT, padrão 25%), porque um
 # certificado de IP do Let's Encrypt vive 160 horas: exigir "7 dias de folga"
 # reprovaria todo certificado de IP recém-emitido. WARN_DAYS força um limite
-# absoluto em dias, quando fizer sentido. WARN_ONLY=1 avisa sem falhar (usado no
-# deploy, onde só expiração/cadeia inválida devem bloquear).
+# absoluto em dias, quando fizer sentido.
 set -uo pipefail
 
 NAME="${1:-}"
@@ -34,14 +33,6 @@ fail() {
 pem="$(timeout 15 openssl s_client -connect "$NAME:$PORT" -servername "$NAME" </dev/null 2>/dev/null)"
 [ -n "$pem" ] || fail "não foi possível abrir TLS em $NAME:$PORT"
 
-# Além das datas, a cadeia precisa fechar contra as raízes do sistema: um
-# certificado dentro do prazo mas não confiável (autoassinado, emitido por CA
-# errada) quebra o navegador do mesmo jeito.
-verify_code="$(printf '%s\n' "$pem" | sed -n 's/^ *Verify return code: \([0-9]*\).*/\1/p' | head -1)"
-if [ -n "$verify_code" ] && [ "$verify_code" != "0" ]; then
-  fail "cadeia não confiável (Verify return code: $verify_code)"
-fi
-
 cert="$(printf '%s\n' "$pem" | openssl x509 -noout -subject -issuer -dates -ext subjectAltName 2>/dev/null)" \
   || fail "o servidor não apresentou certificado"
 
@@ -50,8 +41,18 @@ printf 'Certificado de %s\n%s\n\n' "$NAME" "$cert"
 not_before="$(printf '%s\n' "$cert" | sed -n 's/^notBefore=//p')"
 not_after="$(printf '%s\n' "$cert" | sed -n 's/^notAfter=//p')"
 
+# A data vem antes da confiança: o openssl também reprova um certificado
+# expirado com "Verify return code: 10", e reportar isso como "cadeia não
+# confiável" esconderia a causa real.
 if ! printf '%s\n' "$pem" | openssl x509 -noout -checkend 0 >/dev/null 2>&1; then
   fail "certificado EXPIRADO desde $not_after"
+fi
+
+# Um certificado dentro do prazo ainda pode ser não confiável (autoassinado,
+# emitido por CA errada), e isso quebra o navegador do mesmo jeito.
+verify_code="$(printf '%s\n' "$pem" | sed -n 's/^ *Verify return code: \([0-9]*\).*/\1/p' | head -1)"
+if [ -n "$verify_code" ] && [ "$verify_code" != "0" ]; then
+  fail "cadeia não confiável (Verify return code: $verify_code)"
 fi
 
 # O certificado precisa cobrir o nome consultado, não só estar no prazo.
@@ -81,10 +82,6 @@ echo "Validade: $(( lifetime / 3600 ))h | restante: $(( remaining / 3600 ))h | a
 if [ "$remaining" -lt "$limit" ]; then
   echo "ATENÇÃO: o certificado vence em $(( remaining / 3600 ))h ($not_after)." >&2
   echo "Rode: sudo certbot renew --force-renewal && sudo systemctl reload nginx" >&2
-  # No deploy (WARN_ONLY=1) a folga curta só avisa: um código novo não deve
-  # ficar preso por um certificado que ainda é válido. A checagem diária usa o
-  # modo estrito e falha para alguém agir.
-  [ "${WARN_ONLY:-0}" = "1" ] && exit 0
   exit 1
 fi
 
