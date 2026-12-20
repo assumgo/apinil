@@ -2,8 +2,13 @@ services:
   web:
     build: .
     image: apinil-web:local
+    # Só loopback: quem publica na internet é o nginx do host, com TLS
+    # (deploy/tls/). Publicar em 0.0.0.0 deixaria o site e o /restrito/
+    # acessíveis por HTTP puro, contornando o HTTPS.
     ports:
-      - "${PORT:-8080}:80"
+      # WEB_PORT, e não PORT: o .env de produção define PORT=8090 para o
+      # container do auth, e o compose interpola variáveis do mesmo .env.
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
@@ -14,8 +19,9 @@ services:
   auth:
     build: ./auth
     image: apinil-auth:local
-    # Produção: o Apache faz proxy reverso para 127.0.0.1:8090 e o PostgreSQL
-    # é nativo no host (127.0.0.1:5432). Por isso o auth usa a rede do host.
+    # Produção: o nginx do host (deploy/tls/nginx-apinil.conf) faz proxy
+    # reverso para 127.0.0.1:8090 e o PostgreSQL é nativo no host
+    # (127.0.0.1:5432). Por isso o auth usa a rede do host.
     network_mode: host
     env_file:
       - path: .env

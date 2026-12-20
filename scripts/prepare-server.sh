@@ -6,10 +6,12 @@ set -euo pipefail
 REF="${1:-main}"
 APP_DIR="${APP_DIR:-/opt/apinil}"
 REPO="${REPO:-https://github.com/assumgo/apinil.git}"
-PORT="${PORT:-80}"
+# O site escuta só em loopback: a porta pública 80/443 é do nginx do host.
+# WEB_PORT, e não PORT: o .env de produção usa PORT para o container do auth.
+WEB_PORT="${WEB_PORT:-8080}"
 
 if [ "$(id -u)" -ne 0 ]; then
-  echo "Execute como root: sudo PORT=80 $0 $REF" >&2
+  echo "Execute como root: sudo $0 $REF" >&2
   exit 1
 fi
 
@@ -29,6 +31,7 @@ fi
 cd "$APP_DIR"
 git fetch --tags origin
 git checkout "$REF"
-PORT="$PORT" docker compose up -d --build
+WEB_PORT="$WEB_PORT" docker compose up -d --build
 docker compose ps
-echo "Apinil ${REF} publicado em ${APP_DIR}, porta ${PORT}."
+echo "Apinil ${REF} publicado em ${APP_DIR}, container do site em 127.0.0.1:${WEB_PORT}."
+echo "Para publicar com HTTPS, rode depois: sudo ./deploy/tls/install-tls.sh <dominio-ou-ip> <email>"

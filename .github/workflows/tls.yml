@@ -1,0 +1,25 @@
+name: tls
+
+on:
+  schedule:
+    # Todo dia às 09:20 UTC (06:20 em São Paulo). Certificado de IP vale 160
+    # horas, então uma checagem diária ainda dá dias de folga para agir.
+    - cron: "20 9 * * *"
+  workflow_dispatch:
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Conferir o certificado publicado
+        env:
+          TLS_NAME: ${{ vars.TLS_NAME || secrets.DEPLOY_HOST }}
+          WARN_PCT: ${{ vars.TLS_WARN_PCT || '25' }}
+        run: |
+          if [ -z "$TLS_NAME" ]; then
+            echo "Defina a variável TLS_NAME (ou o segredo DEPLOY_HOST) para checar o certificado."
+            exit 1
+          fi
+          ./deploy/tls/check-tls.sh "$TLS_NAME"
