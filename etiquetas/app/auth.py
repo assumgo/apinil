@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 
+from fastapi import HTTPException, Request
+
 from . import db
 
 SESSION_COOKIE = "apinil_session"
@@ -74,3 +76,24 @@ def tem_permissao(user: dict | None, chave: str) -> bool:
     if user.get("role") in ("master", "admin"):
         return True
     return chave in permissoes_do_usuario(user)
+
+
+def usuario_atual(request: Request) -> dict:
+    user = current_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Não autenticado.")
+    return user
+
+
+def exigir(chave: str):
+    """Dependência do FastAPI: exige login e a permissão indicada."""
+
+    def dependencia(request: Request) -> dict:
+        user = current_user(request)
+        if not user:
+            raise HTTPException(status_code=401, detail="Não autenticado.")
+        if not tem_permissao(user, chave):
+            raise HTTPException(status_code=403, detail="Sem permissão.")
+        return user
+
+    return dependencia
