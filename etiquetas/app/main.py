@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, auth, db
@@ -16,6 +16,7 @@ from .grupos import router as grupos_router
 from .importador import router as importador_router
 from .impressao import router as impressao_router
 from .modelos import router as modelos_router
+from .painel import router as painel_router
 
 BASE = "/etiquetas"
 LOGIN_URL = "/restrito/login"
@@ -52,6 +53,7 @@ app.include_router(fontes_router)
 app.include_router(modelos_router)
 app.include_router(importador_router)
 app.include_router(impressao_router)
+app.include_router(painel_router)
 
 
 @app.get(f"{BASE}/healthz")
@@ -80,16 +82,25 @@ def api_permissoes(user: dict = Depends(exigir("etiquetas.ver"))) -> dict:
 app.mount(f"{BASE}/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
+def _index() -> HTMLResponse:
+    """Serve a SPA com a versão nos assets (evita cache antigo após deploy)."""
+    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    return HTMLResponse(
+        html.replace("__V__", f"v={__version__}"),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @app.get(f"{BASE}")
 @app.get(f"{BASE}/")
 def index(request: Request):
     if not auth.current_user(request):
         return RedirectResponse(LOGIN_URL)
-    return FileResponse(STATIC_DIR / "index.html")
+    return _index()
 
 
 @app.get(f"{BASE}/{{caminho:path}}")
 def spa_fallback(request: Request, caminho: str):
     if not auth.current_user(request):
         return RedirectResponse(LOGIN_URL)
-    return FileResponse(STATIC_DIR / "index.html")
+    return _index()

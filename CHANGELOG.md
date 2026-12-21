@@ -2,6 +2,13 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.24 - 2026-12-21
+
+- **Correções de deploy** (encontradas ao publicar o módulo Etiquetas):
+  - O deploy tolera o repositório em `/opt/apinil` com dono diferente (`safe.directory`), que abortava com "dubious ownership"; se preciso, devolve a posse ao usuário do deploy.
+  - O deploy usa `sudo` no Docker quando o usuário não tem acesso ao socket (`/var/run/docker.sock`).
+- **Módulo Etiquetas**: painel inicial com contadores e itens recentes, **agente local** (Windows) para conversão `.btw`/`.lbl` e impressão USB, e documentação revisada.
+
 ## 0.9.23 - 2026-12-21
 
 - **Novo módulo Etiquetas** publicado em `/etiquetas` (Zebra/Elgin), com proxy reverso no nginx do host para `127.0.0.1:8091` e serviço no `docker-compose.yml` (porta fixada para não colidir com o auth).

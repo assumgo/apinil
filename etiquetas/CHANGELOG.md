@@ -2,6 +2,13 @@
 
 O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
 
+## 0.8.0 — 2026-12-21
+
+- **Fase 8 — Ajustes finais**:
+  - **Painel inicial**: contadores (etiquetas, impressoras ativas, fontes, impressões de hoje), etiquetas recentes, últimas impressões e atalhos (Nova/Importar/Imprimir).
+  - **Agente local (Windows)**: script `agente/etiquetas-agente.ps1` que converte `.btw`/`.lbl` (BarTender) e imprime por USB (envio cru ao spooler), com `agente.config.example.json`.
+  - **README** reescrito com funcionalidades, estrutura e instruções do agente.
+
 ## 0.7.0 — 2026-12-21
 
 - **Fase 6 — Impressão Zebra/Elgin**:
