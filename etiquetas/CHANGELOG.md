@@ -2,6 +2,12 @@
 
 O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
 
+## 0.3.0 — 2026-12-21
+
+- **Fase 2 — Cadastros**:
+  - **Impressoras**: CRUD com marca (Zebra/Elgin), linguagem (ZPL/EPL2), conexão (rede/USB), IP/porta ou nome local, DPI, tamanho padrão e teste de conexão.
+  - **Fontes de dados**: CRUD com tipo (manual, CSV, consulta, HTTP) e configuração.
+
 ## 0.2.0 — 2026-12-21
 
 - **Fase 1 — Autenticação e controle de acesso**: grupos de acesso e permissões por **grupo** ou por **usuário**.

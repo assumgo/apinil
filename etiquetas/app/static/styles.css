@@ -85,6 +85,11 @@ body {
   background: var(--painel-2); color: var(--tinta); border: 1px solid var(--linha);
   border-radius: 10px; padding: 8px 10px; font: inherit;
 }
+.campo textarea {
+  background: var(--painel-2); color: var(--tinta); border: 1px solid var(--linha);
+  border-radius: 10px; padding: 8px 10px; font: inherit; resize: vertical;
+}
+.dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .bloco { margin: 14px 0; }
 .bloco h3 { margin: 0 0 8px; font-size: 12px; color: var(--cinza); text-transform: uppercase; letter-spacing: .06em; }
 .caixa { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 13px; color: var(--tinta); font-weight: 500; }
