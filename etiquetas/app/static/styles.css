@@ -1,0 +1,71 @@
+:root {
+  --verde: #4cc882;
+  --verde-escuro: #114d2c;
+  --tinta: #eaf3ee;
+  --tinta-forte: #ffffff;
+  --fundo: #101614;
+  --painel: #17201c;
+  --painel-2: #1c2621;
+  --linha: #2a3a32;
+  --cinza: #9db3a8;
+  --vermelho: #e07878;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 248px 1fr;
+  background: var(--fundo);
+  color: var(--tinta);
+}
+
+.lado {
+  background: var(--painel);
+  border-right: 1px solid var(--linha);
+  display: flex;
+  flex-direction: column;
+  padding: 18px 14px 16px;
+  gap: 12px;
+}
+
+.marca { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.marca img { height: 44px; width: auto; }
+.marca span { font-weight: 700; font-size: 15px; color: var(--tinta-forte); }
+
+.menu { display: flex; flex-direction: column; gap: 4px; }
+.menu a {
+  display: flex; align-items: center; gap: 8px; text-decoration: none;
+  color: var(--tinta); padding: 8px 12px; border-radius: 10px; font-size: 13px; font-weight: 600;
+}
+.menu a:hover { background: var(--painel-2); }
+.menu a[aria-current="page"] { background: #1f3a2c; color: var(--verde); }
+
+.rodape { margin-top: auto; border-top: 1px solid var(--linha); padding-top: 14px; display: grid; gap: 8px; }
+.usuario { font-size: 13px; color: var(--cinza); }
+.usuario strong { display: block; color: var(--tinta-forte); font-size: 14px; }
+.link { color: var(--cinza); text-decoration: none; font-size: 12px; }
+.link:hover { color: var(--verde); }
+.versao { font-size: 11px; letter-spacing: .06em; color: var(--cinza); text-align: center; }
+
+.conteudo { padding: 26px 30px; min-width: 0; }
+.topo { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.topo h1 { margin: 0; font-size: 26px; color: var(--tinta-forte); }
+.etiqueta {
+  font-size: 12px; font-weight: 700; color: var(--verde);
+  border: 1px solid var(--linha); border-radius: 999px; padding: 4px 12px;
+}
+
+.painel {
+  margin-top: 18px; background: var(--painel); border: 1px solid var(--linha);
+  border-radius: 16px; padding: 20px 22px; max-width: 820px;
+}
+.painel h2 { margin: 0 0 8px; font-size: 18px; color: var(--tinta-forte); }
+.painel p { margin: 0 0 10px; color: var(--cinza); line-height: 1.5; }
+.painel ul { margin: 0; padding-left: 18px; color: var(--cinza); line-height: 1.6; }
+.painel code { background: var(--painel-2); padding: 1px 6px; border-radius: 6px; color: var(--verde); }
+.aviso { color: var(--vermelho); font-weight: 600; }
+.ok { color: var(--verde); font-weight: 600; }

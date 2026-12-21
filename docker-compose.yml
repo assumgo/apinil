@@ -24,3 +24,15 @@ services:
       - ./public:/public:ro
       - ./backups:/var/lib/apinil/backups
     restart: unless-stopped
+
+  etiquetas:
+    build: ./etiquetas
+    image: apinil-etiquetas:local
+    # Produção: Apache faz proxy reverso de /etiquetas para 127.0.0.1:8091.
+    network_mode: host
+    env_file:
+      - path: .env
+        required: true
+    volumes:
+      - ./etiquetas_data:/var/lib/apinil/etiquetas
+    restart: unless-stopped
