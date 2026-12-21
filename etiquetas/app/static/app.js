@@ -70,16 +70,53 @@ function renderRota() {
   if (rota === "designer") return renderDesigner();
   if (rota === "importar") return renderImportar();
   if (rota === "imprimir") return renderImprimir();
-  if (rota === "etiquetas") {
-    painel(
-      "<h2>Projeto Etiquetas</h2><p>Fundação e controle de acesso prontos; cadastros em andamento.</p>" +
-        "<ul><li>Serviço próprio em <code>/etiquetas</code> (FastAPI + Docker).</li>" +
-        "<li>Login compartilhado e permissões por grupo/usuário.</li>" +
-        "<li>Cadastro de impressoras (Zebra/Elgin) e fontes de dados.</li></ul>"
-    );
-    return;
-  }
+  if (rota === "etiquetas") return renderInicio();
   painel("<h2>" + escapar(item ? item.rotulo : "Etiquetas") + "</h2><p>Esta tela será construída nas próximas fases do plano.</p>");
+}
+
+/* ===================== Início ===================== */
+
+async function renderInicio() {
+  painel('<p class="carregando">Carregando…</p>');
+  let dados;
+  try { dados = await api("/painel"); }
+  catch (e) { painel('<h2>Etiquetas</h2><p class="aviso">' + escapar(e.message) + "</p>"); return; }
+  const c = dados.contadores;
+  const card = (rotulo, valor, sub) =>
+    '<article class="metric"><span class="metric-rotulo">' + rotulo + "</span><strong>" + valor +
+    '</strong><span class="fraco">' + sub + "</span></article>";
+  const recentes = dados.recentes.length
+    ? dados.recentes.map((m) =>
+        '<li class="item" data-mod="' + m.id + '"><strong>' + escapar(m.nome) + "</strong>" +
+        '<span class="fraco">' + m.largura_mm + "×" + m.altura_mm + " mm · " + m.dpi + " dpi · " + escapar(m.origem) + "</span></li>").join("")
+    : '<li class="fraco">Nenhuma etiqueta ainda.</li>';
+  const ultimas = dados.ultimas_impressoes.length
+    ? '<table class="tabela"><thead><tr><th>Etiqueta</th><th>Impressora</th><th>Qtd</th><th>Status</th></tr></thead><tbody>' +
+      dados.ultimas_impressoes.map((i) =>
+        "<tr><td>" + escapar(i.etiqueta || "") + "</td><td>" + escapar(i.impressora || "") + "</td><td>" +
+        i.quantidade + "</td><td>" + escapar(i.status) + "</td></tr>").join("") + "</tbody></table>"
+    : '<p class="fraco">Nenhuma impressão ainda.</p>';
+  painel(
+    '<div class="barra-designer">' +
+      '<a class="btn" href="#/designer">Nova etiqueta</a>' +
+      '<a class="btn-sec" href="#/importar">Importar</a>' +
+      '<a class="btn-sec" href="#/imprimir">Imprimir</a></div>' +
+    '<section class="metricas">' +
+      card("Etiquetas", c.etiquetas, "cadastradas") +
+      card("Impressoras", c.impressoras, "ativas") +
+      card("Fontes", c.fontes, "de dados") +
+      card("Impressões hoje", c.impressoes_hoje, "de " + c.impressoes + " no total") +
+    "</section>" +
+    (c.conversoes_pendentes ? '<p class="aviso" style="margin-top:12px">' + c.conversoes_pendentes + " conversão(ões) aguardando o agente local.</p>" : "") +
+    '<div class="colunas" style="margin-top:16px">' +
+      '<section class="cartao"><div class="cabeca"><h2>Etiquetas recentes</h2><a class="fraco" href="#/designer">Ver todas</a></div>' +
+        '<ul class="lista">' + recentes + "</ul></section>" +
+      '<section class="cartao"><div class="cabeca"><h2>Últimas impressões</h2><a class="fraco" href="#/imprimir">Histórico</a></div>' +
+        ultimas + "</section>" +
+    "</div>"
+  );
+  document.querySelectorAll("#painel .item[data-mod]").forEach((el) =>
+    el.addEventListener("click", () => { location.hash = "#/designer"; setTimeout(() => abrirEtiqueta(Number(el.dataset.mod)), 60); }));
 }
 
 /* ===================== Grupos e permissões ===================== */

@@ -1,0 +1,10 @@
+{
+  "servidor": "https://fin.apinil.com",
+  "token": "troque-por-um-token-forte",
+  "intervaloSegundos": 10,
+  "linguagemSaida": "zpl",
+  "diretorioTrabalho": "C:\\apinil-etiquetas",
+  "barTender": "C:\\Program Files (x86)\\Seagull\\BarTender Suite\\BarTend.exe",
+  "impressoraSaida": "ZDesigner - Arquivo",
+  "barTenderArgumentos": "/F=\"{arquivo}\" /PRN=\"{impressora}\" /P /AF=\"{saida}\""
+}
