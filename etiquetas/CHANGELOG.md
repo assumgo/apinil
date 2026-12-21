@@ -2,6 +2,15 @@
 
 O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
 
+## 0.5.0 — 2026-12-21
+
+- **Fase 4 — Etiqueta padrão com tags e fontes de dados**:
+  - **Tags** nos campos (ex.: `titulo`, `codigo`, `preco`, `link`) que puxam valores das fontes de dados.
+  - **Resolução de fontes**: manual, CSV (conteúdo), consulta ao banco (somente leitura) e HTTP/JSON.
+  - **Etiqueta padrão** pronta (`+ Padrão`) com título, descrição, código de barras, QR e preço.
+  - **Preenchimento** de um registro e **geração em lote** (uma etiqueta por linha da fonte).
+  - Mesmo modelo gera **ZPL (Zebra)** e **EPL2 (Elgin)**.
+
 ## 0.4.0 — 2026-12-21
 
 - **Fase 3 — Designer manual**:
