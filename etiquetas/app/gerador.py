@@ -26,6 +26,22 @@ def _int(valor, padrao=0) -> int:
         return padrao
 
 
+def aplicar_valores(campos: list[dict], valores: dict) -> list[dict]:
+    """Substitui o conteúdo dos campos marcados com tag pelos valores da fonte de dados."""
+    resolvidos = []
+    for c in campos:
+        novo = dict(c)
+        tag = str(novo.get("tag") or "").strip()
+        if tag and tag in valores:
+            novo["conteudo"] = valores[tag]
+        resolvidos.append(novo)
+    return resolvidos
+
+
+def para_codigo(modelo: dict, campos: list[dict], linguagem: str) -> str:
+    return para_epl(modelo, campos) if linguagem == "epl" else para_zpl(modelo, campos)
+
+
 def para_zpl(modelo: dict, campos: list[dict]) -> str:
     dpi = _int(modelo.get("dpi"), 203)
     linhas = [

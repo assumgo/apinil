@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from . import auth, db, gerador
+from . import auth, db, fontes, gerador
 
 router = APIRouter(prefix="/etiquetas/api", tags=["modelos"])
 
@@ -213,3 +213,107 @@ def gerar_do_modelo(item_id: int, linguagem: str = "zpl", user: dict = Depends(e
     ]
     codigo = gerador.para_epl(modelo, lista) if linguagem == "epl" else gerador.para_zpl(modelo, lista)
     return {"linguagem": linguagem, "codigo": codigo}
+
+
+# --------------------- Tags / fontes de dados ---------------------
+
+
+class PreencherIn(BaseModel):
+    valores: dict = {}
+    linguagem: str = "zpl"
+
+
+class LoteIn(BaseModel):
+    fonte_id: int
+    linguagem: str = "zpl"
+    limite: int = 200
+
+
+class PadraoIn(BaseModel):
+    nome: str = "Etiqueta padrão"
+
+
+def _carregar(item_id: int) -> tuple[dict, list[dict]]:
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT largura_mm, altura_mm, dpi FROM etq_modelo WHERE id = %s", (item_id,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Etiqueta não encontrada.")
+        campos = conn.execute(CAMPOS_SQL, (item_id,)).fetchall()
+    modelo = {"largura_mm": float(row[0]), "altura_mm": float(row[1]), "dpi": row[2]}
+    lista = [
+        {"tipo": c[1], "x_mm": c[2], "y_mm": c[3], "largura_mm": c[4], "altura_mm": c[5],
+         "fonte": c[6], "tamanho": c[7], "rotacao": c[8], "alinhamento": c[9],
+         "conteudo": c[10], "tag": c[11], "subtipo": c[12]}
+        for c in campos
+    ]
+    return modelo, lista
+
+
+@router.get("/modelos/{item_id}/tags")
+def tags_do_modelo(item_id: int, user: dict = Depends(exigir_ver)) -> dict:
+    _, campos = _carregar(item_id)
+    tags = sorted({str(c.get("tag") or "").strip() for c in campos if str(c.get("tag") or "").strip()})
+    return {"tags": tags}
+
+
+@router.post("/modelos/{item_id}/preencher")
+def preencher_modelo(item_id: int, payload: PreencherIn, user: dict = Depends(exigir_ver)) -> dict:
+    if payload.linguagem not in LINGUAGENS:
+        raise HTTPException(status_code=400, detail="Linguagem inválida.")
+    modelo, campos = _carregar(item_id)
+    resolvidos = gerador.aplicar_valores(campos, {str(k): "" if v is None else str(v) for k, v in payload.valores.items()})
+    codigo = gerador.para_codigo(modelo, resolvidos, payload.linguagem)
+    return {"linguagem": payload.linguagem, "codigo": codigo}
+
+
+@router.post("/modelos/{item_id}/lote")
+def lote_modelo(item_id: int, payload: LoteIn, user: dict = Depends(exigir_ver)) -> dict:
+    if payload.linguagem not in LINGUAGENS:
+        raise HTTPException(status_code=400, detail="Linguagem inválida.")
+    modelo, campos = _carregar(item_id)
+    with db.connect() as conn:
+        fonte = conn.execute("SELECT nome, tipo, config FROM etq_fonte WHERE id = %s", (payload.fonte_id,)).fetchone()
+    if not fonte:
+        raise HTTPException(status_code=404, detail="Fonte de dados não encontrada.")
+    _, registros = fontes.resolver(fonte[1], fonte[2], payload.limite)
+    etiquetas = []
+    for reg in registros:
+        resolvidos = gerador.aplicar_valores(campos, reg)
+        etiquetas.append({
+            "valores": reg,
+            "codigo": gerador.para_codigo(modelo, resolvidos, payload.linguagem),
+        })
+    return {
+        "linguagem": payload.linguagem,
+        "fonte": fonte[0],
+        "total": len(etiquetas),
+        "etiquetas": etiquetas,
+        "codigo_geral": "\n".join(e["codigo"] for e in etiquetas),
+    }
+
+
+@router.post("/modelos/padrao")
+def criar_padrao(payload: PadraoIn, user: dict = Depends(exigir_editar)) -> dict:
+    campos = [
+        CampoIn(tipo="texto", x_mm=6, y_mm=5, tamanho=30, conteudo="Produto", tag="titulo", largura_mm=60),
+        CampoIn(tipo="texto", x_mm=6, y_mm=14, tamanho=22, conteudo="Descrição do produto", tag="descricao", largura_mm=60),
+        CampoIn(tipo="linha", x_mm=6, y_mm=22, largura_mm=88, tamanho=2),
+        CampoIn(tipo="barcode", x_mm=6, y_mm=25, largura_mm=55, altura_mm=14, tamanho=80, subtipo="code128", conteudo="7891234567890", tag="codigo"),
+        CampoIn(tipo="qr", x_mm=72, y_mm=24, largura_mm=20, altura_mm=20, tamanho=4, conteudo="https://apinil.com", tag="link"),
+        CampoIn(tipo="texto", x_mm=6, y_mm=41, tamanho=40, conteudo="R$ 0,00", tag="preco", largura_mm=45),
+    ]
+    dados = ModeloIn(nome=payload.nome.strip() or "Etiqueta padrão", descricao="Etiqueta padrão com tags de dados",
+                     largura_mm=100, altura_mm=50, dpi=203, campos=campos)
+    _validar(dados)
+    with db.connect() as conn:
+        row = conn.execute(
+            """
+            INSERT INTO etq_modelo (nome, descricao, largura_mm, altura_mm, dpi, origem, criado_por)
+            VALUES (%s, %s, %s, %s, %s, 'manual', %s) RETURNING id
+            """,
+            (dados.nome, dados.descricao, dados.largura_mm, dados.altura_mm, dados.dpi, user.get("username", "")),
+        ).fetchone()
+        _gravar_campos(conn, row[0], dados.campos)
+    return {"id": row[0]}

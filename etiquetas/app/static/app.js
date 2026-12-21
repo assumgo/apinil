@@ -377,11 +377,13 @@ async function renderDesigner() {
     : '<li class="fraco">Nenhuma etiqueta ainda.</li>';
   painel(
     '<div class="colunas"><section class="cartao">' +
-      '<div class="cabeca"><h2>Etiquetas</h2><button id="nova-etq" class="btn">+ Nova</button></div>' +
+      '<div class="cabeca"><h2>Etiquetas</h2><button id="nova-etq" class="btn">+ Nova</button>' +
+      '<button id="nova-padrao" class="btn-sec">+ Padrão</button></div>' +
       '<ul class="lista" id="lista-mod">' + lista + "</ul></section>" +
       '<section class="cartao" id="area-designer"></section></div>'
   );
   document.getElementById("nova-etq").addEventListener("click", novaEtiqueta);
+  document.getElementById("nova-padrao").addEventListener("click", novaEtiquetaPadrao);
   document.querySelectorAll("#lista-mod .item[data-mod]").forEach((el) =>
     el.addEventListener("click", () => abrirEtiqueta(Number(el.dataset.mod))));
   if (etq) desenharDesigner();
@@ -393,6 +395,17 @@ async function novaEtiqueta() {
   if (!nome) return;
   try {
     const r = await api("/modelos", { method: "POST", body: { nome, largura_mm: 100, altura_mm: 50, dpi: 203, campos: [] } });
+    etq = null;
+    await renderDesigner();
+    await abrirEtiqueta(r.id);
+  } catch (erro) { alert(erro.message); }
+}
+
+async function novaEtiquetaPadrao() {
+  const nome = prompt("Nome da etiqueta padrão:", "Etiqueta padrão");
+  if (!nome) return;
+  try {
+    const r = await api("/modelos/padrao", { method: "POST", body: { nome } });
     etq = null;
     await renderDesigner();
     await abrirEtiqueta(r.id);
@@ -433,6 +446,7 @@ function desenharDesigner() {
     '<button id="gerar-zpl" class="btn-sec">Ver ZPL</button>' +
     '<button id="gerar-epl" class="btn-sec">Ver EPL</button></div>' +
     '<div id="etq-codigo" class="codigo"></div>' +
+    '<div class="bloco"><h3>Dados (tags)</h3><div id="etq-dados"></div></div>' +
     '<div class="bloco"><h3>Propriedades do campo</h3><div id="etq-props"></div></div>';
 
   document.getElementById("e-dpi").addEventListener("change", (e) => { etq.dpi = Number(e.target.value); });
@@ -446,6 +460,7 @@ function desenharDesigner() {
 
   desenharCanvas();
   desenharProps();
+  desenharDados();
 }
 
 function desenharCanvas() {
@@ -464,15 +479,15 @@ function desenharCanvas() {
     if (c.tipo === "texto") {
       el.style.height = "auto";
       el.style.fontSize = Math.max(7, dotsParaPx(c.tamanho)) + "px";
-      el.textContent = c.conteudo || "(texto)";
+      el.textContent = c.tag ? "{{" + c.tag + "}}" : (c.conteudo || "(texto)");
     } else if (c.tipo === "barcode") {
       el.style.height = Math.max(14, c.altura_mm * ESCALA) + "px";
       el.classList.add("etq-barcode");
-      el.textContent = (c.subtipo || "code128") + ": " + (c.conteudo || "");
+      el.textContent = (c.subtipo || "code128") + ": " + (c.tag ? "{{" + c.tag + "}}" : (c.conteudo || ""));
     } else if (c.tipo === "qr") {
       el.style.height = Math.max(14, c.altura_mm * ESCALA) + "px";
       el.classList.add("etq-qr");
-      el.textContent = "QR";
+      el.textContent = c.tag ? "{{" + c.tag + "}}" : "QR";
     } else if (c.tipo === "linha") {
       el.style.height = Math.max(2, c.tamanho) + "px";
       el.classList.add("etq-linha");
@@ -519,14 +534,17 @@ function desenharProps() {
   let html = '<div class="dupla">' + num("p-x", "X (mm)", c.x_mm) + num("p-y", "Y (mm)", c.y_mm) + "</div>";
   if (c.tipo === "texto") {
     html += '<label class="campo">Conteúdo<input id="p-conteudo" value="' + escapar(c.conteudo) + '"></label>';
+    html += '<label class="campo">Tag de dados<input id="p-tag" value="' + escapar(c.tag) + '" placeholder="ex.: produto, preco, codigo"></label>';
     html += '<div class="dupla">' + num("p-tam", "Altura (pontos)", c.tamanho, 1) + num("p-larg", "Largura (mm)", c.largura_mm) + "</div>";
     html += '<label class="campo">Rotação<select id="p-rot">' + opcoes([{ v: 0, t: "0°" }, { v: 90, t: "90°" }, { v: 180, t: "180°" }, { v: 270, t: "270°" }], c.rotacao) + "</select></label>";
   } else if (c.tipo === "barcode") {
     html += '<label class="campo">Conteúdo<input id="p-conteudo" value="' + escapar(c.conteudo) + '"></label>';
+    html += '<label class="campo">Tag de dados<input id="p-tag" value="' + escapar(c.tag) + '" placeholder="ex.: produto, preco, codigo"></label>';
     html += '<label class="campo">Tipo<select id="p-sub">' + opcoes([{ v: "code128", t: "Code 128" }, { v: "ean13", t: "EAN-13" }, { v: "code39", t: "Code 39" }], c.subtipo) + "</select></label>";
     html += '<div class="dupla">' + num("p-alt", "Altura (mm)", c.altura_mm) + num("p-larg", "Largura (mm)", c.largura_mm) + "</div>";
   } else if (c.tipo === "qr") {
     html += '<label class="campo">Conteúdo<input id="p-conteudo" value="' + escapar(c.conteudo) + '"></label>';
+    html += '<label class="campo">Tag de dados<input id="p-tag" value="' + escapar(c.tag) + '" placeholder="ex.: produto, preco, codigo"></label>';
     html += '<div class="dupla">' + num("p-alt", "Tamanho (mm)", c.altura_mm) + num("p-tam", "Módulo", c.tamanho, 1) + "</div>";
   } else {
     html += '<div class="dupla">' + num("p-larg", "Largura (mm)", c.largura_mm) + num("p-alt", "Altura (mm)", c.altura_mm) + "</div>";
@@ -539,6 +557,7 @@ function desenharProps() {
     const val = (id) => { const el = document.getElementById(id); return el ? el.value : null; };
     c.x_mm = Number(val("p-x")) || 0; c.y_mm = Number(val("p-y")) || 0;
     if (val("p-conteudo") !== null) c.conteudo = val("p-conteudo");
+    if (val("p-tag") !== null) c.tag = val("p-tag");
     if (val("p-sub") !== null) c.subtipo = val("p-sub");
     if (val("p-rot") !== null) c.rotacao = Number(val("p-rot"));
     if (val("p-tam") !== null) c.tamanho = Number(val("p-tam")) || 0;
@@ -585,6 +604,111 @@ async function gerarCodigo(linguagem) {
     });
     alvo.textContent = r.codigo;
   } catch (erro) { alvo.textContent = erro.message; }
+}
+
+/* ===================== Dados (tags / fontes) ===================== */
+
+async function desenharDados() {
+  const alvo = document.getElementById("etq-dados");
+  if (!alvo || !etq) return;
+  let listaFontes = [];
+  try { listaFontes = (await api("/fontes")).fontes || []; } catch (e) { /* sem permissão de fontes */ }
+  const usadas = Array.from(new Set(etq.campos.map((c) => (c.tag || "").trim()).filter(Boolean)));
+  alvo.innerHTML =
+    '<p class="fraco">Tags usadas: ' +
+    (usadas.length ? usadas.map((t) => "<code>{{" + escapar(t) + "}}</code>").join(" ") : "nenhuma — defina a tag de um campo abaixo") +
+    "</p>" +
+    '<div class="dupla"><label class="campo">Fonte de dados<select id="d-fonte"><option value="">Selecione…</option>' +
+    listaFontes.map((f) => '<option value="' + f.id + '">' + escapar(f.nome) + " (" + escapar(f.tipo) + ")</option>").join("") +
+    '</select></label><label class="campo">Linguagem<select id="d-ling">' +
+    opcoes([{ v: "zpl", t: "ZPL (Zebra)" }, { v: "epl", t: "EPL2 (Elgin)" }], "zpl") +
+    '</select></label></div>' +
+    '<div class="acoes"><button id="d-buscar" class="btn-sec">Buscar valores</button>' +
+    '<button id="d-lote" class="btn-sec">Gerar lote</button><span id="d-msg" class="fraco"></span></div>' +
+    '<div id="d-resultado"></div>';
+  document.getElementById("d-buscar").addEventListener("click", buscarValores);
+  document.getElementById("d-lote").addEventListener("click", gerarLote);
+}
+
+function linguagemDados() {
+  const el = document.getElementById("d-ling");
+  return el ? el.value : "zpl";
+}
+
+async function gerarComValores(valores, linguagem) {
+  if (etq.id) {
+    const r = await api("/modelos/" + etq.id + "/preencher", { method: "POST", body: { valores, linguagem } });
+    return r.codigo;
+  }
+  const campos = etq.campos.map((c) => {
+    const n = Object.assign({}, c);
+    const t = (c.tag || "").trim();
+    if (t && Object.prototype.hasOwnProperty.call(valores, t)) n.conteudo = valores[t];
+    return n;
+  });
+  const r = await api("/modelos/gerar", {
+    method: "POST",
+    body: { largura_mm: etq.largura_mm, altura_mm: etq.altura_mm, dpi: etq.dpi, linguagem, campos },
+  });
+  return r.codigo;
+}
+
+async function buscarValores() {
+  const fid = document.getElementById("d-fonte").value;
+  const msg = document.getElementById("d-msg");
+  const res = document.getElementById("d-resultado");
+  res.innerHTML = "";
+  if (!fid) { msg.textContent = "Escolha uma fonte de dados."; return; }
+  msg.textContent = "Buscando…";
+  try {
+    const d = await api("/fontes/" + fid + "/valores", { method: "POST", body: { limite: 50 } });
+    estado.registros = d.registros || [];
+    if (!estado.registros.length) { msg.textContent = "Nenhum registro retornado."; return; }
+    msg.textContent = d.total + " registro(s).";
+    res.innerHTML =
+      '<table class="tabela"><thead><tr>' +
+      d.campos.map((c) => "<th>" + escapar(c) + "</th>").join("") + "<th></th></tr></thead><tbody>" +
+      estado.registros.map((r, i) =>
+        '<tr><td>' + d.campos.map((c) => escapar(r[c] == null ? "" : r[c])).join("</td><td>") +
+        '</td><td><button class="btn-sec" data-prev="' + i + '">Ver etiqueta</button></td></tr>').join("") +
+      "</tbody></table>";
+    res.querySelectorAll("[data-prev]").forEach((b) =>
+      b.addEventListener("click", () => preencherRegistro(Number(b.dataset.prev))));
+  } catch (erro) { msg.textContent = erro.message; }
+}
+
+async function preencherRegistro(i) {
+  const registro = estado.registros[i];
+  const alvo = document.getElementById("etq-codigo");
+  alvo.textContent = "Gerando…";
+  try {
+    alvo.textContent = await gerarComValores(registro, linguagemDados());
+    alvo.scrollIntoView({ block: "center" });
+  } catch (erro) { alvo.textContent = erro.message; }
+}
+
+async function gerarLote() {
+  const fid = document.getElementById("d-fonte").value;
+  const msg = document.getElementById("d-msg");
+  const alvo = document.getElementById("etq-codigo");
+  if (!fid) { msg.textContent = "Escolha uma fonte de dados."; return; }
+  msg.textContent = "Gerando lote…";
+  try {
+    if (etq.id) {
+      const r = await api("/modelos/" + etq.id + "/lote", {
+        method: "POST", body: { fonte_id: Number(fid), linguagem: linguagemDados(), limite: 200 },
+      });
+      alvo.textContent = r.codigo_geral || "(sem registros)";
+      msg.textContent = r.total + " etiqueta(s) gerada(s) de " + r.fonte + ".";
+    } else {
+      if (!estado.registros || !estado.registros.length) { msg.textContent = "Busque os valores primeiro."; return; }
+      const partes = [];
+      for (const reg of estado.registros) partes.push(await gerarComValores(reg, linguagemDados()));
+      alvo.textContent = partes.join("\n");
+      msg.textContent = partes.length + " etiqueta(s) gerada(s).";
+    }
+    alvo.scrollIntoView({ block: "center" });
+  } catch (erro) { msg.textContent = erro.message; }
 }
 
 /* ===================== Inicialização ===================== */
