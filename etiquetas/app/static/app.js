@@ -69,6 +69,7 @@ function renderRota() {
   if (rota === "fontes") return renderFontes();
   if (rota === "designer") return renderDesigner();
   if (rota === "importar") return renderImportar();
+  if (rota === "imprimir") return renderImprimir();
   if (rota === "etiquetas") {
     painel(
       "<h2>Projeto Etiquetas</h2><p>Fundação e controle de acesso prontos; cadastros em andamento.</p>" +
@@ -802,6 +803,112 @@ async function carregarConversoes() {
       : '<p class="fraco">Nenhuma conversão pendente.</p>';
     alvo.querySelectorAll("[data-abrir]").forEach((b) =>
       b.addEventListener("click", () => abrirEtiquetaEIr(Number(b.dataset.abrir))));
+  } catch (erro) { alvo.innerHTML = '<p class="aviso">' + escapar(erro.message) + "</p>"; }
+}
+
+/* ===================== Imprimir ===================== */
+
+async function renderImprimir() {
+  painel('<p class="carregando">Carregando…</p>');
+  let modelos, impressoras, listaFontes;
+  try {
+    [modelos, impressoras, listaFontes] = await Promise.all([api("/modelos"), api("/impressoras"), api("/fontes")]);
+  } catch (erro) {
+    painel('<h2>Imprimir</h2><p class="aviso">' + escapar(erro.message) + "</p>");
+    return;
+  }
+  estado.modelos = modelos.modelos || [];
+  estado.impressoras = impressoras.impressoras || [];
+  estado.fontes = listaFontes.fontes || [];
+  if (!estado.modelos.length || !estado.impressoras.length) {
+    painel('<h2>Imprimir</h2><p class="aviso">Cadastre ao menos uma etiqueta e uma impressora.</p>');
+    return;
+  }
+  painel(
+    '<section class="cartao">' +
+      '<div class="cabeca"><h2>Imprimir etiqueta</h2></div>' +
+      '<div class="dupla">' +
+      '<label class="campo">Etiqueta<select id="pr-modelo">' +
+      estado.modelos.map((m) => '<option value="' + m.id + '">' + escapar(m.nome) + "</option>").join("") + "</select></label>" +
+      '<label class="campo">Impressora<select id="pr-impressora">' +
+      estado.impressoras.map((i) => '<option value="' + i.id + '">' + escapar(i.nome) + " (" + escapar(i.marca) + " · " + escapar(i.linguagem.toUpperCase()) + ")</option>").join("") + "</select></label></div>" +
+      '<div class="dupla">' +
+      '<label class="campo">Quantidade<input id="pr-qtd" type="number" min="1" value="1"></label>' +
+      '<label class="campo">Linguagem<select id="pr-ling">' +
+      opcoes([{ v: "zpl", t: "ZPL (Zebra)" }, { v: "epl", t: "EPL2 (Elgin)" }], "zpl") + "</select></label></div>" +
+      '<label class="campo">Fonte de dados (opcional — imprime 1 por registro)<select id="pr-fonte"><option value="">— nenhuma (dados fixos) —</option>' +
+      estado.fontes.map((f) => '<option value="' + f.id + '">' + escapar(f.nome) + "</option>").join("") + "</select></label>" +
+      '<div class="acoes"><button id="pr-previa" class="btn-sec">Ver prévia</button>' +
+      '<button id="pr-imprimir" class="btn">Imprimir</button><span id="pr-msg" class="fraco"></span></div>' +
+      '<div id="pr-codigo" class="codigo"></div>' +
+    "</section>" +
+    '<section class="cartao" style="margin-top:16px"><div class="cabeca"><h2>Histórico</h2>' +
+      '<button id="pr-atualizar" class="btn-sec">Atualizar</button></div><div id="pr-historico"></div></section>'
+  );
+  document.getElementById("pr-impressora").addEventListener("change", ajustarLinguagem);
+  document.getElementById("pr-previa").addEventListener("click", previaImpressao);
+  document.getElementById("pr-imprimir").addEventListener("click", enviarImpressao);
+  document.getElementById("pr-atualizar").addEventListener("click", carregarHistorico);
+  ajustarLinguagem();
+  carregarHistorico();
+}
+
+function ajustarLinguagem() {
+  const id = Number(document.getElementById("pr-impressora").value);
+  const imp = estado.impressoras.find((i) => i.id === id);
+  if (imp) document.getElementById("pr-ling").value = imp.linguagem;
+}
+
+async function previaImpressao() {
+  const alvo = document.getElementById("pr-codigo");
+  const mid = Number(document.getElementById("pr-modelo").value);
+  const ling = document.getElementById("pr-ling").value;
+  const fid = document.getElementById("pr-fonte").value;
+  alvo.textContent = "Gerando…";
+  try {
+    if (fid) {
+      const r = await api("/modelos/" + mid + "/lote", { method: "POST", body: { fonte_id: Number(fid), linguagem: ling, limite: 5 } });
+      alvo.textContent = r.etiquetas.length ? r.etiquetas[0].codigo : "(sem registros)";
+    } else {
+      const r = await api("/modelos/" + mid + "/gerar?linguagem=" + ling, { method: "POST" });
+      alvo.textContent = r.codigo;
+    }
+  } catch (erro) { alvo.textContent = erro.message; }
+}
+
+async function enviarImpressao() {
+  const msg = document.getElementById("pr-msg");
+  const fid = document.getElementById("pr-fonte").value;
+  const corpo = {
+    modelo_id: Number(document.getElementById("pr-modelo").value),
+    impressora_id: Number(document.getElementById("pr-impressora").value),
+    quantidade: Number(document.getElementById("pr-qtd").value) || 1,
+    linguagem: document.getElementById("pr-ling").value,
+    fonte_id: fid ? Number(fid) : null,
+  };
+  msg.textContent = "Enviando…"; msg.className = "fraco";
+  try {
+    const r = await api("/imprimir", { method: "POST", body: corpo });
+    msg.textContent = (r.status === "ok" ? "✔ " : r.status === "pendente" ? "⏳ " : "✖ ") + r.mensagem + " (" + r.total + " etiqueta(s))";
+    msg.className = r.status === "erro" ? "aviso" : "ok";
+    carregarHistorico();
+  } catch (erro) { msg.textContent = erro.message; msg.className = "aviso"; }
+}
+
+async function carregarHistorico() {
+  const alvo = document.getElementById("pr-historico");
+  if (!alvo) return;
+  alvo.innerHTML = '<p class="carregando">Carregando…</p>';
+  try {
+    const dados = await api("/impressoes");
+    const lista = dados.impressoes || [];
+    alvo.innerHTML = lista.length
+      ? '<table class="tabela"><thead><tr><th>#</th><th>Etiqueta</th><th>Impressora</th><th>Qtd</th><th>Usuário</th><th>Status</th><th>Mensagem</th></tr></thead><tbody>' +
+        lista.map((i) =>
+          "<tr><td>" + i.id + "</td><td>" + escapar(i.modelo || "") + "</td><td>" + escapar(i.impressora || "") + "</td>" +
+          "<td>" + i.quantidade + "</td><td>" + escapar(i.usuario) + "</td><td>" + escapar(i.status) + "</td>" +
+          "<td>" + escapar(i.mensagem) + "</td></tr>").join("") + "</tbody></table>"
+      : '<p class="fraco">Nenhuma impressão ainda.</p>';
   } catch (erro) { alvo.innerHTML = '<p class="aviso">' + escapar(erro.message) + "</p>"; }
 }
 

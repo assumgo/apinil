@@ -2,6 +2,15 @@
 
 O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
 
+## 0.7.0 — 2026-12-21
+
+- **Fase 6 — Impressão Zebra/Elgin**:
+  - **Rede**: envio direto por TCP (porta 9100) do servidor para o IP da impressora.
+  - **USB**: trabalho fica **pendente** para o **agente local** no PC (Windows) imprimir.
+  - Escolha de **linguagem** (ZPL/EPL, sugerida pela impressora), **quantidade** e **fonte de dados** (uma etiqueta por registro).
+  - **Histórico de impressões** com status (ok/erro/pendente).
+  - API do agente: `GET /agente/impressao` e `POST /agente/impressao/{id}`.
+
 ## 0.6.0 — 2026-12-21
 
 - **Fase 5 — Importação**:
