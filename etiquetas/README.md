@@ -37,7 +37,9 @@ etiquetas/
 ├── requirements.txt
 ├── agente/                 # agente local (Windows)
 │   ├── etiquetas-agente.ps1
-│   └── agente.config.example.json
+│   ├── diagnostico.ps1
+│   ├── agente.config.example.json
+│   └── VALIDACAO.md
 └── app/
     ├── main.py        # rotas da API e da SPA
     ├── db.py          # conexão e migração (schema.sql)
@@ -76,6 +78,11 @@ pwsh -File agente\etiquetas-agente.ps1
 - Para iniciar junto com o Windows, crie uma tarefa no **Agendador de Tarefas** ("Ao iniciar o computador").
 - A linha de comando do BarTender UltraLite (`barTenderArgumentos`) ainda precisa ser
   validada com a impressora real; o modelo em `agente.config.example.json` é o ponto de partida.
+- **Guia completo**: [`agente/VALIDACAO.md`](agente/VALIDACAO.md).
+- **Diagnóstico** (confere configuração, servidor, token, BarTender e impressoras):
+  ```powershell
+  pwsh -File agente\diagnostico.ps1
+  ```
 
 ## Fases do projeto
 0. **Fundação**: estrutura, Docker, versionamento e sessão compartilhada.
