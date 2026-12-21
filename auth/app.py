@@ -28,7 +28,7 @@ MAX_FORM_BYTES = 64 * 1024
 MAX_UPLOAD_BYTES = 4 * 1024 * 1024
 MAX_WORKERS = 8
 REQUEST_TIMEOUT = 20
-APP_VERSION = "0.9.21"
+APP_VERSION = "0.9.23"
 THROTTLE_WINDOW = timedelta(minutes=15)
 LOGIN_PAIR_LIMIT = 5
 LOGIN_USER_LIMIT = 10
@@ -125,6 +125,7 @@ CONDICOES_PATH = "/restrito/cadastros/condicoes-de-pagamentos"
 CENTROS_PATH = "/restrito/cadastros/centros-de-custo"
 USUARIOS_PATH = "/restrito/cadastros/usuarios"
 PASSWORD_PATH = "/restrito/trocar-senha"
+PORTAL_PATH = "/restrito/inicio"
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 LOGIN_RE = re.compile(r"^[A-Za-z0-9._-]{3,40}$")
 CODIGO_REDUZIDO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9./-]{0,19}$")
@@ -532,6 +533,7 @@ def icon(name: str) -> str:
 
 
 NAV_ICONS = {
+    "/restrito/inicio": "menu",
     "/restrito/cadastros/pessoas": "users",
     "/restrito/cadastros/empresas": "bank",
     "/restrito/cadastros/tipos-de-documentos": "file",
@@ -578,6 +580,7 @@ def nav_group(title: str, group_id: str, items, current: str, open_group: bool) 
 def side_nav(current: str) -> str:
     user = VIEWER.get()
     links = [
+        nav_link(PORTAL_PATH, "Módulos", current),
         f'<a href="/restrito/cadastros"{" aria-current=\"page\"" if current == "/restrito/cadastros" else ""}>'
         f'{icon("home")}<span>Início</span></a>',
         nav_group("Cadastros", "menu-cadastros", CADASTROS, current, current.startswith("/restrito/cadastros/")),
@@ -663,7 +666,7 @@ def page(
 </head>
 <body class="app-body">
   <aside class="app-side" id="app-side">
-    <a class="app-brand" href="/restrito/cadastros"><img src="/assets/img/logo.png" alt="Apinil cosméticos"></a>
+    <a class="app-brand" href="/restrito/inicio"><img src="/assets/img/logo.png" alt="Apinil cosméticos"></a>
     {side_nav(current)}
   </aside>
   <div class="app-main">
@@ -738,6 +741,28 @@ html[data-theme="dark"] {
 .login-card h1 { margin: 12px 0 6px; font-size: 28px; text-align: center; }
 .login-card p { color: var(--muted); text-align: center; }
 .login-brand { height: 64px; width: auto; display: block; margin: 0 auto; }
+.app-login:has(.portal) .login-wrap { width: min(560px, 100%); }
+.portal { width: 100%; display: grid; gap: 18px; }
+.portal-head { text-align: center; }
+.portal-head h1 { margin: 12px 0 6px; font-size: 28px; text-align: center; }
+.portal-head p { color: var(--muted); text-align: center; margin: 0; }
+.portal-grid { display: grid; gap: 12px; }
+.portal-card {
+  display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto;
+  gap: 2px 14px; align-items: center; text-decoration: none; color: var(--ink);
+  background: var(--white); border: 1px solid var(--line); border-radius: 16px;
+  padding: 18px 20px; box-shadow: var(--shadow); transition: transform .12s ease, border-color .12s ease;
+}
+.portal-card:hover { transform: translateY(-2px); border-color: var(--green); }
+.portal-ico {
+  grid-row: 1 / span 2; width: 46px; height: 46px; border-radius: 12px;
+  display: grid; place-items: center; background: #e5f3ea; color: var(--green-dark);
+}
+html[data-theme="dark"] .portal-ico { background: #234233; color: var(--green); }
+.portal-ico .ico { width: 24px; height: 24px; }
+.portal-card strong { font-size: 18px; }
+.portal-desc { color: var(--muted); font-size: 13px; }
+.portal-actions { display: flex; justify-content: center; }
 .login-card form { width: 100%; }
 .login-card .logout-actions { width: 100%; }
 .app-body form { display: grid; gap: 12px; }
@@ -1884,6 +1909,60 @@ def is_admin(user) -> bool:
     return user.get("role") in ("master", "admin")
 
 
+def acesso_etiquetas(user) -> bool:
+    """True se o usuário tem alguma permissão do módulo Etiquetas (ou é administrador)."""
+    if is_admin(user):
+        return True
+    if not database_url():
+        return False
+    try:
+        with connect() as conn:
+            row = conn.execute(
+                """
+                SELECT 1 FROM etq_permissao p
+                LEFT JOIN etq_grupo_usuario gu ON gu.grupo_id = p.grupo_id
+                WHERE p.user_id = %s OR gu.user_id = %s
+                LIMIT 1
+                """,
+                (user["id"], user["id"]),
+            ).fetchone()
+        return row is not None
+    except Exception:
+        return False
+
+
+def portal_page(user: dict) -> bytes:
+    """Menu inicial: escolhe o módulo (Financeiro ou Etiquetas) conforme a permissão."""
+    nome = user.get("name") or user.get("username") or ""
+    modulos = [
+        ("/restrito/cadastros", "Financeiro",
+         "Contas a pagar e a receber, recibos, títulos e relatórios.", "home"),
+    ]
+    if acesso_etiquetas(user):
+        modulos.append(("/etiquetas/", "Etiquetas",
+                        "Crie, importe e imprima etiquetas Zebra e Elgin.", "tag"))
+    cards = "".join(
+        f'<a class="portal-card" href="{esc(href)}">'
+        f'<span class="portal-ico">{icon(icone)}</span>'
+        f'<strong>{esc(titulo)}</strong>'
+        f'<span class="portal-desc">{esc(descricao)}</span>'
+        "</a>"
+        for href, titulo, descricao, icone in modulos
+    )
+    body = f"""
+<section class="portal">
+  <header class="portal-head">
+    <img class="login-brand" src="/assets/img/logo.png" alt="Apinil cosméticos">
+    <h1>Área restrita</h1>
+    <p>Escolha o módulo. Conectado como <strong>{esc(nome)}</strong>.</p>
+  </header>
+  <div class="portal-grid">{cards}</div>
+  <div class="portal-actions"><a class="cancel" href="/restrito/sair">Sair</a></div>
+</section>
+"""
+    return page("Módulos", body)
+
+
 def usuarios_url(**params: str) -> str:
     clean = {key: value for key, value in params.items() if value}
     if not clean:
@@ -2625,7 +2704,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/restrito/login",):
             user = current_user(self)
             if user:
-                self.redirect(PASSWORD_PATH if user["must_change_password"] else "/restrito/cadastros")
+                self.redirect(PASSWORD_PATH if user["must_change_password"] else PORTAL_PATH)
                 return
             self.send_html(200, login_form())
             return
@@ -2653,7 +2732,13 @@ class Handler(BaseHTTPRequestHandler):
             if not user:
                 self.redirect("/restrito/login")
                 return
-            self.redirect("/restrito/cadastros")
+            self.redirect(PORTAL_PATH)
+            return
+        if path == PORTAL_PATH:
+            if not user:
+                self.redirect("/restrito/login")
+                return
+            self.send_html(200, portal_page(user))
             return
         if path == "/restrito/cadastros":
             if not user:
@@ -3911,7 +3996,7 @@ class Handler(BaseHTTPRequestHandler):
             )
             conn.commit()
         self.redirect(
-            "/restrito/cadastros",
+            PORTAL_PATH,
             cookie=session_cookie(token, secure=not request_is_local(self)),
         )
 
@@ -3966,7 +4051,7 @@ class Handler(BaseHTTPRequestHandler):
             }
             conn.commit()
         self.redirect(
-            PASSWORD_PATH if must_change else "/restrito/cadastros",
+            PASSWORD_PATH if must_change else PORTAL_PATH,
             cookie=session_cookie(token, secure=not request_is_local(self)),
         )
 

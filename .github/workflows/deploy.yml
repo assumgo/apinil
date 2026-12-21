@@ -86,6 +86,14 @@ jobs:
           WEB_PORT="$WEB_PORT" docker compose up -d --build
           docker compose ps
 
+          # Mantém o vhost do nginx em sincronia com o repositório (ex.: o
+          # proxy de /etiquetas). Não é fatal: se o sudo não estiver disponível,
+          # avisa e o vhost atual continua valendo.
+          if [ -f deploy/tls/install-vhost.sh ]; then
+            sudo -n bash deploy/tls/install-vhost.sh "${TLS_NAME:-$DEPLOY_HOST}" \
+              || echo "AVISO: não foi possível atualizar o vhost do nginx; rode deploy/tls/install-vhost.sh no servidor." >&2
+          fi
+
           # O certificado é conferido, mas o deploy nunca falha por causa dele:
           # é exatamente quando o certificado está quebrado que a correção
           # precisa poder ser publicada. A checagem diária (tls.yml) é quem
