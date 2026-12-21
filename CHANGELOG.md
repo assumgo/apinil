@@ -2,7 +2,13 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
-## 0.9.22 — 2026-12-20
+## 0.9.23 - 2026-12-21
+
+- **Novo módulo Etiquetas** publicado em `/etiquetas` (Zebra/Elgin), com proxy reverso no nginx do host para `127.0.0.1:8091` e serviço no `docker-compose.yml` (porta fixada para não colidir com o auth).
+- **Menu de módulos** (`/restrito/inicio`): depois do login o usuário escolhe entre **Financeiro** e **Etiquetas**. O módulo Etiquetas só aparece para quem tem permissão (grupo/usuário) ou é administrador.
+- A marca e o link "Módulos" na navegação voltam para o menu de módulos.
+
+## 0.9.22 - 2026-12-20
 
 - **Correção**: o HTTPS do servidor estava com certificado expirado desde 12/12/2026. A camada TLS passou a ser versionada em `deploy/tls/`, com emissão e renovação automáticas e hook que recarrega o nginx após cada renovação.
 - Novo `deploy/tls/check-tls.sh`: verifica validade, confiança da cadeia e cobertura do nome, com janela de aviso proporcional à validade (certificado de IP vale 160 horas).

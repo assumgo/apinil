@@ -34,11 +34,17 @@ services:
   etiquetas:
     build: ./etiquetas
     image: apinil-etiquetas:local
-    # Produção: Apache faz proxy reverso de /etiquetas para 127.0.0.1:8091.
+    # Produção: o nginx do host (deploy/tls/nginx-apinil.conf) faz proxy
+    # reverso de /etiquetas para 127.0.0.1:8091. O `.env` define PORT=8090
+    # (usado pelo auth), então aqui fixamos BIND/PORT do etiquetas para não
+    # colidir na rede do host.
     network_mode: host
     env_file:
       - path: .env
         required: true
+    environment:
+      BIND: 127.0.0.1
+      PORT: "8091"
     volumes:
       - ./etiquetas_data:/var/lib/apinil/etiquetas
     restart: unless-stopped
