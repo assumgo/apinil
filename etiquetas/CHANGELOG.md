@@ -2,6 +2,14 @@
 
 O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
 
+## 0.6.0 — 2026-12-21
+
+- **Fase 5 — Importação**:
+  - **Importar ZPL/EPL** colando o conteúdo ou enviando arquivo (`.zpl`, `.epl`, `.prn`, `.txt`); a etiqueta é interpretada em campos editáveis (texto, barcode, QR, linha, retângulo).
+  - **Enviar `.btw`/`.lbl`** (BarTender/ZebraDesigner): armazenados e colocados na **fila de conversão**.
+  - **Agente local** (Windows/BarTender): endpoints para listar tarefas, baixar o arquivo e devolver **ZPL/EPL/pré-visualização** (com token `ETQ_AGENT_TOKEN` ou login).
+  - Tela **Importar** com status das conversões e pré-visualização.
+
 ## 0.5.0 — 2026-12-21
 
 - **Fase 4 — Etiqueta padrão com tags e fontes de dados**:

@@ -13,6 +13,7 @@ from . import __version__, auth, db
 from .cadastros import router as cadastros_router
 from .fontes import router as fontes_router
 from .grupos import router as grupos_router
+from .importador import router as importador_router
 from .modelos import router as modelos_router
 
 BASE = "/etiquetas"
@@ -48,6 +49,7 @@ app.include_router(grupos_router)
 app.include_router(cadastros_router)
 app.include_router(fontes_router)
 app.include_router(modelos_router)
+app.include_router(importador_router)
 
 
 @app.get(f"{BASE}/healthz")

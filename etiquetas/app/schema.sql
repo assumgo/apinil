@@ -125,3 +125,20 @@ CREATE INDEX IF NOT EXISTS etq_impressao_created_idx ON etq_impressao (created_a
 
 -- Subtipo do campo (ex.: tipo do código de barras: code128, ean13, code39)
 ALTER TABLE etq_campo ADD COLUMN IF NOT EXISTS subtipo text NOT NULL DEFAULT '';
+
+-- Arquivo de origem (nome original do .btw/.lbl/ZPL/EPL) e pré-visualização (imagem)
+ALTER TABLE etq_modelo ADD COLUMN IF NOT EXISTS arquivo_nome text NOT NULL DEFAULT '';
+ALTER TABLE etq_modelo ADD COLUMN IF NOT EXISTS preview bytea;
+
+-- Fila de conversão de etiquetas importadas (agente Windows/BarTender)
+CREATE TABLE IF NOT EXISTS etq_conversao (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    modelo_id bigint NOT NULL REFERENCES etq_modelo (id) ON DELETE CASCADE,
+    status text NOT NULL DEFAULT 'pendente',
+    mensagem text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT etq_conversao_status_chk CHECK (status IN ('pendente', 'processando', 'ok', 'erro'))
+);
+
+CREATE INDEX IF NOT EXISTS etq_conversao_status_idx ON etq_conversao (status, created_at);
