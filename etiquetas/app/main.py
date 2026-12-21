@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__, auth, db
 from .cadastros import router as cadastros_router
 from .grupos import router as grupos_router
+from .modelos import router as modelos_router
 
 BASE = "/etiquetas"
 LOGIN_URL = "/restrito/login"
@@ -44,6 +45,7 @@ def exigir(chave: str):
 
 app.include_router(grupos_router)
 app.include_router(cadastros_router)
+app.include_router(modelos_router)
 
 
 @app.get(f"{BASE}/healthz")

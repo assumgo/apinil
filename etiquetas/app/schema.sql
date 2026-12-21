@@ -122,3 +122,6 @@ CREATE TABLE IF NOT EXISTS etq_impressao (
 );
 
 CREATE INDEX IF NOT EXISTS etq_impressao_created_idx ON etq_impressao (created_at DESC);
+
+-- Subtipo do campo (ex.: tipo do código de barras: code128, ean13, code39)
+ALTER TABLE etq_campo ADD COLUMN IF NOT EXISTS subtipo text NOT NULL DEFAULT '';

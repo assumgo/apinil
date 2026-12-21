@@ -67,6 +67,7 @@ function renderRota() {
   if (rota === "grupos") return renderGrupos();
   if (rota === "impressoras") return renderImpressoras();
   if (rota === "fontes") return renderFontes();
+  if (rota === "designer") return renderDesigner();
   if (rota === "etiquetas") {
     painel(
       "<h2>Projeto Etiquetas</h2><p>Fundação e controle de acesso prontos; cadastros em andamento.</p>" +
@@ -344,6 +345,246 @@ function formFonte(item) {
       try { await api("/fontes/" + item.id, { method: "DELETE" }); fonteSel = null; renderFontes(); } catch (erro) { alert(erro.message); }
     });
   }
+}
+
+/* ===================== Designer ===================== */
+
+const ESCALA = 3.4;
+let etq = null;
+let arrastando = null;
+
+function campoPadrao(tipo) {
+  const base = { tipo, x_mm: 6, y_mm: 6, largura_mm: 40, altura_mm: 10, fonte: "A", tamanho: 30, rotacao: 0, alinhamento: "left", conteudo: "", tag: "", subtipo: "" };
+  if (tipo === "texto") return Object.assign(base, { conteudo: "Texto", tamanho: 30 });
+  if (tipo === "barcode") return Object.assign(base, { conteudo: "123456789012", tamanho: 80, largura_mm: 45, altura_mm: 15, subtipo: "code128" });
+  if (tipo === "qr") return Object.assign(base, { conteudo: "https://apinil.com", tamanho: 4, largura_mm: 18, altura_mm: 18 });
+  if (tipo === "linha") return Object.assign(base, { largura_mm: 60, altura_mm: 0, tamanho: 2 });
+  if (tipo === "retangulo") return Object.assign(base, { largura_mm: 45, altura_mm: 25, tamanho: 2 });
+  return base;
+}
+
+function dotsParaPx(dots) { return (Number(dots) || 0) / ((etq && etq.dpi) || 203) * 25.4 * ESCALA; }
+
+async function renderDesigner() {
+  painel('<p class="carregando">Carregando…</p>');
+  let dados;
+  try { dados = await api("/modelos"); } catch (e) { painel('<h2>Designer</h2><p class="aviso">' + escapar(e.message) + "</p>"); return; }
+  estado.modelos = dados.modelos || [];
+  const lista = estado.modelos.length
+    ? estado.modelos.map((m) =>
+        '<li class="item' + (etq && etq.id === m.id ? " ativo" : "") + '" data-mod="' + m.id + '">' +
+        "<strong>" + escapar(m.nome) + "</strong><span class=\"fraco\">" + m.largura_mm + "×" + m.altura_mm + " mm · " + m.dpi + " dpi</span></li>").join("")
+    : '<li class="fraco">Nenhuma etiqueta ainda.</li>';
+  painel(
+    '<div class="colunas"><section class="cartao">' +
+      '<div class="cabeca"><h2>Etiquetas</h2><button id="nova-etq" class="btn">+ Nova</button></div>' +
+      '<ul class="lista" id="lista-mod">' + lista + "</ul></section>" +
+      '<section class="cartao" id="area-designer"></section></div>'
+  );
+  document.getElementById("nova-etq").addEventListener("click", novaEtiqueta);
+  document.querySelectorAll("#lista-mod .item[data-mod]").forEach((el) =>
+    el.addEventListener("click", () => abrirEtiqueta(Number(el.dataset.mod))));
+  if (etq) desenharDesigner();
+  else document.getElementById("area-designer").innerHTML = '<p class="fraco">Selecione ou crie uma etiqueta.</p>';
+}
+
+async function novaEtiqueta() {
+  const nome = prompt("Nome da etiqueta:");
+  if (!nome) return;
+  try {
+    const r = await api("/modelos", { method: "POST", body: { nome, largura_mm: 100, altura_mm: 50, dpi: 203, campos: [] } });
+    etq = null;
+    await renderDesigner();
+    await abrirEtiqueta(r.id);
+  } catch (erro) { alert(erro.message); }
+}
+
+async function abrirEtiqueta(id) {
+  try {
+    const m = await api("/modelos/" + id);
+    m.selecionado = m.campos.length ? 0 : -1;
+    etq = m;
+    renderDesigner();
+  } catch (erro) { alert(erro.message); }
+}
+
+function desenharDesigner() {
+  const area = document.getElementById("area-designer");
+  if (!area || !etq) return;
+  const larguraPx = Math.round(etq.largura_mm * ESCALA);
+  const alturaPx = Math.round(etq.altura_mm * ESCALA);
+  area.innerHTML =
+    '<div class="cabeca"><h2>' + escapar(etq.nome) + "</h2>" +
+    '<button id="exc-etq" class="btn-perigo">Excluir</button></div>' +
+    '<div class="dupla">' +
+    '<label class="campo">Nome<input id="e-nome" value="' + escapar(etq.nome) + '"></label>' +
+    '<label class="campo">DPI<select id="e-dpi">' + opcoes([{ v: 203, t: "203" }, { v: 300, t: "300" }, { v: 600, t: "600" }], etq.dpi) + "</select></label></div>" +
+    '<div class="dupla">' +
+    '<label class="campo">Largura (mm)<input id="e-larg" type="number" step="0.1" value="' + etq.largura_mm + '"></label>' +
+    '<label class="campo">Altura (mm)<input id="e-alt" type="number" step="0.1" value="' + etq.altura_mm + '"></label></div>' +
+    '<div class="barra-designer">' +
+    '<button class="btn-sec" data-add="texto">+ Texto</button>' +
+    '<button class="btn-sec" data-add="barcode">+ Código de barras</button>' +
+    '<button class="btn-sec" data-add="qr">+ QR</button>' +
+    '<button class="btn-sec" data-add="linha">+ Linha</button>' +
+    '<button class="btn-sec" data-add="retangulo">+ Retângulo</button></div>' +
+    '<div class="etq-palco"><div class="etq-canvas" id="etq-canvas" style="width:' + larguraPx + "px;height:" + alturaPx + 'px"></div></div>' +
+    '<div class="acoes"><button id="salvar-etq" class="btn">Salvar</button>' +
+    '<button id="gerar-zpl" class="btn-sec">Ver ZPL</button>' +
+    '<button id="gerar-epl" class="btn-sec">Ver EPL</button></div>' +
+    '<div id="etq-codigo" class="codigo"></div>' +
+    '<div class="bloco"><h3>Propriedades do campo</h3><div id="etq-props"></div></div>';
+
+  document.getElementById("e-dpi").addEventListener("change", (e) => { etq.dpi = Number(e.target.value); });
+  document.getElementById("e-larg").addEventListener("change", (e) => { etq.largura_mm = Number(e.target.value) || 100; desenharCanvas(); });
+  document.getElementById("e-alt").addEventListener("change", (e) => { etq.altura_mm = Number(e.target.value) || 50; desenharCanvas(); });
+  document.querySelectorAll("[data-add]").forEach((b) => b.addEventListener("click", () => adicionarCampo(b.dataset.add)));
+  document.getElementById("salvar-etq").addEventListener("click", salvarEtiqueta);
+  document.getElementById("exc-etq").addEventListener("click", excluirEtiqueta);
+  document.getElementById("gerar-zpl").addEventListener("click", () => gerarCodigo("zpl"));
+  document.getElementById("gerar-epl").addEventListener("click", () => gerarCodigo("epl"));
+
+  desenharCanvas();
+  desenharProps();
+}
+
+function desenharCanvas() {
+  const canvas = document.getElementById("etq-canvas");
+  if (!canvas) return;
+  canvas.style.width = Math.round(etq.largura_mm * ESCALA) + "px";
+  canvas.style.height = Math.round(etq.altura_mm * ESCALA) + "px";
+  canvas.innerHTML = "";
+  etq.campos.forEach((c, idx) => {
+    const el = document.createElement("div");
+    el.className = "etq-campo" + (idx === etq.selecionado ? " sel" : "");
+    el.dataset.idx = idx;
+    el.style.left = (c.x_mm * ESCALA) + "px";
+    el.style.top = (c.y_mm * ESCALA) + "px";
+    el.style.width = Math.max(12, c.largura_mm * ESCALA) + "px";
+    if (c.tipo === "texto") {
+      el.style.height = "auto";
+      el.style.fontSize = Math.max(7, dotsParaPx(c.tamanho)) + "px";
+      el.textContent = c.conteudo || "(texto)";
+    } else if (c.tipo === "barcode") {
+      el.style.height = Math.max(14, c.altura_mm * ESCALA) + "px";
+      el.classList.add("etq-barcode");
+      el.textContent = (c.subtipo || "code128") + ": " + (c.conteudo || "");
+    } else if (c.tipo === "qr") {
+      el.style.height = Math.max(14, c.altura_mm * ESCALA) + "px";
+      el.classList.add("etq-qr");
+      el.textContent = "QR";
+    } else if (c.tipo === "linha") {
+      el.style.height = Math.max(2, c.tamanho) + "px";
+      el.classList.add("etq-linha");
+    } else if (c.tipo === "retangulo") {
+      el.style.height = Math.max(8, c.altura_mm * ESCALA) + "px";
+      el.classList.add("etq-ret");
+    }
+    el.addEventListener("mousedown", (ev) => iniciarArrasto(ev, idx));
+    canvas.appendChild(el);
+  });
+  canvas.addEventListener("mousedown", (ev) => {
+    if (ev.target === canvas) { etq.selecionado = -1; desenharCanvas(); desenharProps(); }
+  });
+}
+
+function iniciarArrasto(ev, idx) {
+  ev.preventDefault();
+  etq.selecionado = idx;
+  desenharCanvas();
+  desenharProps();
+  const canvas = document.getElementById("etq-canvas");
+  const inicio = { x: ev.clientX, y: ev.clientY, mx: etq.campos[idx].x_mm, my: etq.campos[idx].y_mm };
+  arrastando = idx;
+  const mover = (e) => {
+    const campo = etq.campos[arrastando];
+    campo.x_mm = Math.max(0, Math.round((inicio.mx + (e.clientX - inicio.x) / ESCALA) * 10) / 10);
+    campo.y_mm = Math.max(0, Math.round((inicio.my + (e.clientY - inicio.y) / ESCALA) * 10) / 10);
+    const el = canvas.querySelector('[data-idx="' + arrastando + '"]');
+    if (el) { el.style.left = (campo.x_mm * ESCALA) + "px"; el.style.top = (campo.y_mm * ESCALA) + "px"; }
+  };
+  const soltar = () => { document.removeEventListener("mousemove", mover); document.removeEventListener("mouseup", soltar); arrastando = null; desenharProps(); };
+  document.addEventListener("mousemove", mover);
+  document.addEventListener("mouseup", soltar);
+}
+
+function desenharProps() {
+  const alvo = document.getElementById("etq-props");
+  if (!alvo) return;
+  const idx = etq.selecionado;
+  if (idx < 0 || !etq.campos[idx]) { alvo.innerHTML = '<p class="fraco">Clique num campo para editar.</p>'; return; }
+  const c = etq.campos[idx];
+  const num = (id, rotulo, valor, passo) =>
+    '<label class="campo">' + rotulo + '<input id="' + id + '" type="number" step="' + (passo || 0.5) + '" value="' + valor + '"></label>';
+  let html = '<div class="dupla">' + num("p-x", "X (mm)", c.x_mm) + num("p-y", "Y (mm)", c.y_mm) + "</div>";
+  if (c.tipo === "texto") {
+    html += '<label class="campo">Conteúdo<input id="p-conteudo" value="' + escapar(c.conteudo) + '"></label>';
+    html += '<div class="dupla">' + num("p-tam", "Altura (pontos)", c.tamanho, 1) + num("p-larg", "Largura (mm)", c.largura_mm) + "</div>";
+    html += '<label class="campo">Rotação<select id="p-rot">' + opcoes([{ v: 0, t: "0°" }, { v: 90, t: "90°" }, { v: 180, t: "180°" }, { v: 270, t: "270°" }], c.rotacao) + "</select></label>";
+  } else if (c.tipo === "barcode") {
+    html += '<label class="campo">Conteúdo<input id="p-conteudo" value="' + escapar(c.conteudo) + '"></label>';
+    html += '<label class="campo">Tipo<select id="p-sub">' + opcoes([{ v: "code128", t: "Code 128" }, { v: "ean13", t: "EAN-13" }, { v: "code39", t: "Code 39" }], c.subtipo) + "</select></label>";
+    html += '<div class="dupla">' + num("p-alt", "Altura (mm)", c.altura_mm) + num("p-larg", "Largura (mm)", c.largura_mm) + "</div>";
+  } else if (c.tipo === "qr") {
+    html += '<label class="campo">Conteúdo<input id="p-conteudo" value="' + escapar(c.conteudo) + '"></label>';
+    html += '<div class="dupla">' + num("p-alt", "Tamanho (mm)", c.altura_mm) + num("p-tam", "Módulo", c.tamanho, 1) + "</div>";
+  } else {
+    html += '<div class="dupla">' + num("p-larg", "Largura (mm)", c.largura_mm) + num("p-alt", "Altura (mm)", c.altura_mm) + "</div>";
+    html += num("p-tam", "Espessura (pontos)", c.tamanho, 1);
+  }
+  html += '<div class="acoes"><button id="p-aplicar" class="btn">Aplicar</button>' +
+    '<button id="p-excluir" class="btn-perigo">Remover campo</button></div>';
+  alvo.innerHTML = html;
+  document.getElementById("p-aplicar").addEventListener("click", () => {
+    const val = (id) => { const el = document.getElementById(id); return el ? el.value : null; };
+    c.x_mm = Number(val("p-x")) || 0; c.y_mm = Number(val("p-y")) || 0;
+    if (val("p-conteudo") !== null) c.conteudo = val("p-conteudo");
+    if (val("p-sub") !== null) c.subtipo = val("p-sub");
+    if (val("p-rot") !== null) c.rotacao = Number(val("p-rot"));
+    if (val("p-tam") !== null) c.tamanho = Number(val("p-tam")) || 0;
+    if (val("p-larg") !== null) c.largura_mm = Number(val("p-larg")) || 0;
+    if (val("p-alt") !== null) c.altura_mm = Number(val("p-alt")) || 0;
+    desenharCanvas(); desenharProps();
+  });
+  document.getElementById("p-excluir").addEventListener("click", () => {
+    etq.campos.splice(idx, 1); etq.selecionado = -1; desenharCanvas(); desenharProps();
+  });
+}
+
+function adicionarCampo(tipo) {
+  etq.campos.push(campoPadrao(tipo));
+  etq.selecionado = etq.campos.length - 1;
+  desenharCanvas(); desenharProps();
+}
+
+async function salvarEtiqueta() {
+  const nome = document.getElementById("e-nome").value;
+  const corpo = { nome, descricao: "", largura_mm: etq.largura_mm, altura_mm: etq.altura_mm, dpi: etq.dpi, campos: etq.campos };
+  try {
+    if (etq.id) await api("/modelos/" + etq.id, { method: "PUT", body: corpo });
+    else { const r = await api("/modelos", { method: "POST", body: corpo }); etq.id = r.id; }
+    etq.nome = nome;
+    alert("Etiqueta salva.");
+    renderDesigner();
+  } catch (erro) { alert(erro.message); }
+}
+
+async function excluirEtiqueta() {
+  if (!confirm("Excluir esta etiqueta?")) return;
+  try { await api("/modelos/" + etq.id, { method: "DELETE" }); etq = null; renderDesigner(); }
+  catch (erro) { alert(erro.message); }
+}
+
+async function gerarCodigo(linguagem) {
+  const alvo = document.getElementById("etq-codigo");
+  alvo.textContent = "Gerando…";
+  try {
+    const r = await api("/modelos/gerar", {
+      method: "POST",
+      body: { largura_mm: etq.largura_mm, altura_mm: etq.altura_mm, dpi: etq.dpi, linguagem, campos: etq.campos },
+    });
+    alvo.textContent = r.codigo;
+  } catch (erro) { alvo.textContent = erro.message; }
 }
 
 /* ===================== Inicialização ===================== */
