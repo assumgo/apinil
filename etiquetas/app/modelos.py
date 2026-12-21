@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
 from pydantic import BaseModel
 
 from . import auth, db, fontes, gerador
@@ -75,6 +76,9 @@ def _modelo_para_dict(row, campos) -> dict:
         "id": row[0], "nome": row[1], "descricao": row[2],
         "largura_mm": float(row[3]), "altura_mm": float(row[4]), "dpi": row[5],
         "origem": row[6],
+        "arquivo_nome": row[7] if len(row) > 7 else "",
+        "artefato_zpl": row[8] if len(row) > 8 else "",
+        "artefato_epl": row[9] if len(row) > 9 else "",
         "campos": [
             {
                 "id": c[0], "tipo": c[1], "x_mm": float(c[2]), "y_mm": float(c[3]),
@@ -97,12 +101,19 @@ CAMPOS_SQL = (
 def listar_modelos(user: dict = Depends(exigir_ver)) -> dict:
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT id, nome, descricao, largura_mm, altura_mm, dpi, origem FROM etq_modelo ORDER BY lower(nome)"
+            """
+            SELECT m.id, m.nome, m.descricao, m.largura_mm, m.altura_mm, m.dpi, m.origem,
+                   m.arquivo_nome,
+                   (SELECT status FROM etq_conversao c WHERE c.modelo_id = m.id ORDER BY c.id DESC LIMIT 1) AS conv,
+                   (m.preview IS NOT NULL) AS tem_preview
+            FROM etq_modelo m ORDER BY lower(m.nome)
+            """
         ).fetchall()
     return {
         "modelos": [
             {"id": r[0], "nome": r[1], "descricao": r[2], "largura_mm": float(r[3]),
-             "altura_mm": float(r[4]), "dpi": r[5], "origem": r[6]}
+             "altura_mm": float(r[4]), "dpi": r[5], "origem": r[6], "arquivo_nome": r[7],
+             "conversao": r[8], "tem_preview": bool(r[9])}
             for r in rows
         ]
     }
@@ -112,13 +123,23 @@ def listar_modelos(user: dict = Depends(exigir_ver)) -> dict:
 def detalhe_modelo(item_id: int, user: dict = Depends(exigir_ver)) -> dict:
     with db.connect() as conn:
         row = conn.execute(
-            "SELECT id, nome, descricao, largura_mm, altura_mm, dpi, origem FROM etq_modelo WHERE id = %s",
+            "SELECT id, nome, descricao, largura_mm, altura_mm, dpi, origem, arquivo_nome, "
+            "artefato_zpl, artefato_epl FROM etq_modelo WHERE id = %s",
             (item_id,),
         ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Etiqueta não encontrada.")
         campos = conn.execute(CAMPOS_SQL, (item_id,)).fetchall()
     return _modelo_para_dict(row, campos)
+
+
+@router.get("/modelos/{item_id}/preview")
+def preview_modelo(item_id: int, user: dict = Depends(exigir_ver)) -> Response:
+    with db.connect() as conn:
+        row = conn.execute("SELECT preview FROM etq_modelo WHERE id = %s", (item_id,)).fetchone()
+    if not row or row[0] is None:
+        raise HTTPException(status_code=404, detail="Sem pré-visualização.")
+    return Response(content=bytes(row[0]), media_type="image/png")
 
 
 def _gravar_campos(conn, modelo_id: int, campos: list[CampoIn]) -> None:

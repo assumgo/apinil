@@ -68,6 +68,7 @@ function renderRota() {
   if (rota === "impressoras") return renderImpressoras();
   if (rota === "fontes") return renderFontes();
   if (rota === "designer") return renderDesigner();
+  if (rota === "importar") return renderImportar();
   if (rota === "etiquetas") {
     painel(
       "<h2>Projeto Etiquetas</h2><p>Fundação e controle de acesso prontos; cadastros em andamento.</p>" +
@@ -428,6 +429,7 @@ function desenharDesigner() {
   const alturaPx = Math.round(etq.altura_mm * ESCALA);
   area.innerHTML =
     '<div class="cabeca"><h2>' + escapar(etq.nome) + "</h2>" +
+    (etq.origem === "importado" ? '<span class="fraco">importada' + (etq.arquivo_nome ? " de " + escapar(etq.arquivo_nome) : "") + "</span>" : "") +
     '<button id="exc-etq" class="btn-perigo">Excluir</button></div>' +
     '<div class="dupla">' +
     '<label class="campo">Nome<input id="e-nome" value="' + escapar(etq.nome) + '"></label>' +
@@ -709,6 +711,98 @@ async function gerarLote() {
     }
     alvo.scrollIntoView({ block: "center" });
   } catch (erro) { msg.textContent = erro.message; }
+}
+
+/* ===================== Importar ===================== */
+
+async function renderImportar() {
+  painel(
+    '<section class="cartao">' +
+      '<div class="cabeca"><h2>Colar ZPL / EPL</h2></div>' +
+      '<div class="dupla"><label class="campo">Nome<input id="im-nome" placeholder="Nome da etiqueta"></label>' +
+      '<label class="campo">Linguagem<select id="im-ling">' +
+      opcoes([{ v: "zpl", t: "ZPL (Zebra)" }, { v: "epl", t: "EPL2 (Elgin)" }], "zpl") + "</select></label></div>" +
+      '<label class="campo">Conteúdo<textarea id="im-conteudo" rows="8" placeholder="^XA&#10;^FO48,40^A0N,30,18^FDTexto^FS&#10;^XZ"></textarea></label>' +
+      '<div class="acoes"><button id="im-importar" class="btn">Importar</button><span id="im-msg" class="fraco"></span></div>' +
+    "</section>" +
+    '<section class="cartao" style="margin-top:16px">' +
+      '<div class="cabeca"><h2>Enviar arquivo</h2></div>' +
+      '<p class="fraco">ZPL/EPL (.zpl, .epl, .prn, .txt) viram etiquetas editáveis. ' +
+      "Arquivos BarTender/ZebraDesigner (<code>.btw</code>, <code>.lbl</code>) entram na fila de conversão do agente Windows.</p>" +
+      '<label class="campo">Arquivo<input type="file" id="im-arquivo" accept=".btw,.lbl,.zpl,.epl,.prn,.txt"></label>' +
+      '<div class="acoes"><button id="im-enviar" class="btn">Enviar arquivo</button><span id="im-msg2" class="fraco"></span></div>' +
+    "</section>" +
+    '<section class="cartao" style="margin-top:16px"><div class="cabeca"><h2>Conversões (.btw / .lbl)</h2>' +
+      '<button id="im-atualizar" class="btn-sec">Atualizar</button></div><div id="im-conversoes"></div></section>'
+  );
+  document.getElementById("im-importar").addEventListener("click", importarTexto);
+  document.getElementById("im-enviar").addEventListener("click", enviarArquivo);
+  document.getElementById("im-atualizar").addEventListener("click", carregarConversoes);
+  carregarConversoes();
+}
+
+async function importarTexto() {
+  const msg = document.getElementById("im-msg");
+  const corpo = {
+    nome: document.getElementById("im-nome").value || "Etiqueta importada",
+    linguagem: document.getElementById("im-ling").value,
+    conteudo: document.getElementById("im-conteudo").value,
+  };
+  if (!corpo.conteudo.trim()) { msg.textContent = "Cole o conteúdo."; return; }
+  msg.textContent = "Importando…";
+  try {
+    const r = await api("/importar/texto", { method: "POST", body: corpo });
+    msg.textContent = "✔ Importada com " + r.campos + " campo(s).";
+    msg.className = "ok";
+    setTimeout(() => abrirEtiquetaEIr(r.id), 600);
+  } catch (erro) { msg.textContent = erro.message; msg.className = "aviso"; }
+}
+
+async function enviarArquivo() {
+  const msg = document.getElementById("im-msg2");
+  const campo = document.getElementById("im-arquivo");
+  if (!campo.files.length) { msg.textContent = "Escolha um arquivo."; return; }
+  msg.textContent = "Enviando…";
+  const dados = new FormData();
+  dados.append("arquivo", campo.files[0]);
+  try {
+    const resposta = await fetch(BASE + "/api/importar/arquivo", { method: "POST", body: dados, credentials: "same-origin" });
+    const json = await resposta.json().catch(() => ({}));
+    if (!resposta.ok) throw new Error(json.detail || "Falha no envio.");
+    if (json.conversao) {
+      msg.textContent = "✔ Enviado. Aguardando conversão do agente.";
+      carregarConversoes();
+    } else {
+      msg.textContent = "✔ Importada com " + json.campos + " campo(s).";
+      setTimeout(() => abrirEtiquetaEIr(json.id), 600);
+    }
+    msg.className = "ok";
+  } catch (erro) { msg.textContent = erro.message; msg.className = "aviso"; }
+}
+
+async function abrirEtiquetaEIr(id) {
+  try { await abrirEtiqueta(id); location.hash = "#/designer"; }
+  catch (erro) { alert(erro.message); }
+}
+
+async function carregarConversoes() {
+  const alvo = document.getElementById("im-conversoes");
+  if (!alvo) return;
+  alvo.innerHTML = '<p class="carregando">Carregando…</p>';
+  try {
+    const dados = await api("/importar/conversoes");
+    const lista = dados.conversoes || [];
+    alvo.innerHTML = lista.length
+      ? '<table class="tabela"><thead><tr><th>Etiqueta</th><th>Arquivo</th><th>Status</th><th>Mensagem</th><th></th></tr></thead><tbody>' +
+        lista.map((c) =>
+          "<tr><td>" + escapar(c.nome) + "</td><td>" + escapar(c.arquivo_nome) + "</td><td>" + escapar(c.status) + "</td>" +
+          "<td>" + escapar(c.mensagem) + "</td><td>" +
+          '<button class="btn-sec" data-abrir="' + c.modelo_id + '">Abrir</button></td></tr>').join("") +
+        "</tbody></table>"
+      : '<p class="fraco">Nenhuma conversão pendente.</p>';
+    alvo.querySelectorAll("[data-abrir]").forEach((b) =>
+      b.addEventListener("click", () => abrirEtiquetaEIr(Number(b.dataset.abrir))));
+  } catch (erro) { alvo.innerHTML = '<p class="aviso">' + escapar(erro.message) + "</p>"; }
 }
 
 /* ===================== Inicialização ===================== */
