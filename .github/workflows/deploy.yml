@@ -90,8 +90,14 @@ jobs:
             echo "Ref não encontrada no GitHub: $REF"
             exit 1
           fi
-          WEB_PORT="$WEB_PORT" docker compose up -d --build
-          docker compose ps
+          if docker info >/dev/null 2>&1; then
+            WEB_PORT="$WEB_PORT" docker compose up -d --build
+            docker compose ps
+          else
+            # O usuário do deploy pode não estar no grupo docker; usa sudo.
+            sudo -n env WEB_PORT="$WEB_PORT" docker compose up -d --build
+            sudo -n docker compose ps
+          fi
 
           # Mantém o vhost do nginx em sincronia com o repositório (ex.: o
           # proxy de /etiquetas). Não é fatal: se o sudo não estiver disponível,
