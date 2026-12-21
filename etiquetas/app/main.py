@@ -6,10 +6,11 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, auth, db
+from .grupos import router as grupos_router
 
 BASE = "/etiquetas"
 LOGIN_URL = "/restrito/login"
@@ -33,22 +34,14 @@ app = FastAPI(
 
 
 def usuario_atual(request: Request) -> dict:
-    user = auth.current_user(request)
-    if not user:
-        raise HTTPException(status_code=401, detail="Não autenticado.")
-    return user
+    return auth.usuario_atual(request)
 
 
 def exigir(chave: str):
-    def dependencia(request: Request) -> dict:
-        user = auth.current_user(request)
-        if not user:
-            raise HTTPException(status_code=401, detail="Não autenticado.")
-        if not auth.tem_permissao(user, chave):
-            raise HTTPException(status_code=403, detail="Sem permissão.")
-        return user
+    return auth.exigir(chave)
 
-    return dependencia
+
+app.include_router(grupos_router)
 
 
 @app.get(f"{BASE}/healthz")

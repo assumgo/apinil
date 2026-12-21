@@ -69,3 +69,31 @@ body {
 .painel code { background: var(--painel-2); padding: 1px 6px; border-radius: 6px; color: var(--verde); }
 .aviso { color: var(--vermelho); font-weight: 600; }
 .ok { color: var(--verde); font-weight: 600; }
+
+.carregando { color: var(--cinza); }
+.colunas { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
+.cartao { background: var(--painel); border: 1px solid var(--linha); border-radius: 16px; padding: 16px 18px; }
+.cabeca { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.cabeca h2 { margin: 0; font-size: 17px; }
+.lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.item { padding: 10px 12px; border: 1px solid var(--linha); border-radius: 10px; cursor: pointer; display: grid; gap: 2px; }
+.item:hover { background: var(--painel-2); }
+.item.ativo { border-color: var(--verde); background: #1f3a2c; }
+.item .fraco, .fraco { color: var(--cinza); font-size: 12px; }
+.campo { display: grid; gap: 4px; margin-bottom: 10px; font-size: 13px; color: var(--cinza); font-weight: 600; }
+.campo input, .campo select {
+  background: var(--painel-2); color: var(--tinta); border: 1px solid var(--linha);
+  border-radius: 10px; padding: 8px 10px; font: inherit;
+}
+.bloco { margin: 14px 0; }
+.bloco h3 { margin: 0 0 8px; font-size: 12px; color: var(--cinza); text-transform: uppercase; letter-spacing: .06em; }
+.caixa { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 13px; color: var(--tinta); font-weight: 500; }
+.caixa code { font-size: 11px; }
+.caixa input { accent-color: var(--verde); }
+.perm-lista { margin-top: 8px; }
+.acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.btn { background: var(--verde); color: #08281a; border: 0; border-radius: 10px; padding: 9px 14px; font: inherit; font-weight: 700; cursor: pointer; }
+.btn:hover { filter: brightness(1.05); }
+.btn-sec { background: var(--painel-2); color: var(--tinta); border: 1px solid var(--linha); border-radius: 10px; padding: 9px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+.btn-perigo { background: transparent; color: var(--vermelho); border: 1px solid var(--linha); border-radius: 10px; padding: 9px 14px; font: inherit; font-weight: 700; cursor: pointer; }
+@media (max-width: 900px) { .colunas { grid-template-columns: 1fr; } }

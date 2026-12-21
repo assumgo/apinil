@@ -1,0 +1,17 @@
+# Histórico — Projeto Etiquetas
+
+O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
+
+## 0.2.0 — 2026-12-21
+
+- **Fase 1 — Autenticação e controle de acesso**: grupos de acesso e permissões por **grupo** ou por **usuário**.
+- Tela de grupos (criar/editar/excluir), seleção de usuários do grupo e marcação de permissões.
+- Permissões por usuário (além dos grupos).
+- Bloqueio por permissão na API (403 sem a permissão; admin/master com acesso total).
+
+## 0.1.0 — 2026-12-21
+
+- **Fase 0 — Fundação**: projeto `etiquetas/` (FastAPI + SPA sem build).
+- Sessão compartilhada com a área restrita (cookie `apinil_session`).
+- Schema `etq_*` (grupos/permissões, impressoras, fontes, modelos, campos, impressões).
+- Serviço no Docker (local e produção) e controle de versão no rodapé.
