@@ -48,6 +48,7 @@ jobs:
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
           REF: ${{ github.event.release.tag_name || inputs.ref }}
           WEB_PORT: ${{ vars.WEB_PORT || '8080' }}
+          TLS_NAME: ${{ vars.TLS_NAME || secrets.DEPLOY_HOST }}
         run: |
           case "$REF" in
             ''|*[!A-Za-z0-9._/-]*) echo "Ref inválida: $REF"; exit 1 ;;
@@ -63,10 +64,10 @@ jobs:
             -o IdentitiesOnly=yes \
             -o BatchMode=yes \
             "$DEPLOY_USER@$DEPLOY_HOST" \
-            "sudo APP_DIR=/opt/apinil PORT='${WEB_PORT}' REF='${REF}' bash -s" <<'REMOTE'
+            "APP_DIR=/opt/apinil WEB_PORT='${WEB_PORT}' REF='${REF}' TLS_NAME='${TLS_NAME}' bash -s" <<'REMOTE'
           set -euo pipefail
           APP_DIR="${APP_DIR:-/opt/apinil}"
-          PORT="${PORT:-80}"
+          WEB_PORT="${WEB_PORT:-8080}"
           REF="${REF:?}"
           REPO="https://github.com/assumgo/apinil.git"
           if [ ! -d "$APP_DIR/.git" ]; then
@@ -82,6 +83,15 @@ jobs:
             echo "Ref não encontrada no GitHub: $REF"
             exit 1
           fi
-          PORT="$PORT" docker compose up -d --build
+          WEB_PORT="$WEB_PORT" docker compose up -d --build
           docker compose ps
+
+          # O certificado é conferido, mas o deploy nunca falha por causa dele:
+          # é exatamente quando o certificado está quebrado que a correção
+          # precisa poder ser publicada. A checagem diária (tls.yml) é quem
+          # falha e avisa.
+          if [ -x deploy/tls/check-tls.sh ]; then
+            ./deploy/tls/check-tls.sh "${TLS_NAME:-$DEPLOY_HOST}" \
+              || echo "AVISO: certificado TLS inválido ou vencendo; siga para deploy/tls/install-tls.sh" >&2
+          fi
           REMOTE

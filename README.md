@@ -149,6 +149,14 @@ Configure os seguintes secrets em **Settings → Secrets and variables → Actio
 | `DEPLOY_SSH_KEY` | Chave privada SSH autorizada | ✅ Sim |
 | `DEPLOY_PORT` | Porta SSH (padrão: 2289) | ❌ Não |
 
+Variáveis opcionais (Settings → Variables):
+
+| Variável | Descrição | Padrão |
+|----------|-----------|--------|
+| `WEB_PORT` | Porta local do container do site (só loopback) | `8080` |
+| `TLS_NAME` | Domínio ou IP do certificado verificado no deploy | `DEPLOY_HOST` |
+| `TLS_WARN_PCT` | Folga mínima de validade exigida pela checagem diária | `25` |
+
 ### Deploy Automático
 
 ```bash
@@ -165,8 +173,71 @@ gh workflow run deploy.yml -f ref=main
 ssh -i ~/.ssh/apinil_deploy -p 2289 \
   -o StrictHostKeyChecking=yes \
   apinil@104.161.32.245 \
-  "cd /opt/apinil && git pull && PORT=80 docker compose up -d --build"
+  "cd /opt/apinil && git pull && docker compose up -d --build"
 ```
+
+O usuário `apinil` é dono de `/opt/apinil` e pertence ao grupo `docker`, então
+não precisa de `sudo` para publicar. O sudo dele é restrito a `docker`,
+`systemctl reload|restart nginx`, `nginx` e `certbot` (ver `/etc/sudoers.d/apinil`).
+
+---
+
+## 🔐 HTTPS em Produção
+
+O TLS fica no **nginx do host**, na frente dos containers. O proxy encaminha
+para `127.0.0.1:8080` (site) e `127.0.0.1:8090` (área restrita), e o
+`docker-compose.yml` publica o site apenas em loopback — nada do sistema fica
+acessível por HTTP puro de fora.
+
+Arquivos:
+
+- `deploy/tls/nginx-apinil.conf` — vhost do host: 80 só serve o desafio ACME e
+  redireciona o resto para 443; 443 faz o proxy para o site e para `/restrito/`.
+- `deploy/tls/install-tls.sh` — instala o vhost, emite/renova o certificado e
+  configura o hook de recarga do nginx.
+- `deploy/tls/check-tls.sh` — verifica o certificado publicado e falha se ele
+  estiver expirado, não confiável ou perto de vencer.
+
+### Instalação
+
+Use um **nome DNS** sempre que possível: certificado de nome vale 90 dias e é
+instalado pelo próprio plugin do certbot.
+
+```bash
+# Apontar sistema.apinil.com (A) para 104.161.32.245 e então:
+sudo ./deploy/tls/install-tls.sh sistema.apinil.com admin@apinil.com
+```
+
+Só use IP se não houver nome disponível. O Let's Encrypt só emite certificado de
+IP no perfil `shortlived`, com **160 horas** de validade e renovação a cada ~3
+dias:
+
+```bash
+sudo ./deploy/tls/install-tls.sh 104.161.32.245 admin@apinil.com
+```
+
+O script é idempotente, desabilita vhosts antigos que disputem o `server_name`
+(guardando cópia em `/etc/nginx/sites-enabled.apinil-backup-*`) e termina
+validando o certificado publicado.
+
+### Renovação
+
+A renovação é automática (timer do certbot) e o hook
+`/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh` recarrega o nginx depois
+de cada renovação — sem ele o certificado novo fica no disco sem entrar em uso.
+
+```bash
+sudo certbot renew --dry-run     # testa o ciclo completo
+sudo certbot certificates        # datas e nomes
+systemctl list-timers | grep certbot
+```
+
+O workflow `.github/workflows/tls.yml` roda `check-tls.sh` todo dia e o deploy
+falha se o certificado não estiver válido, para uma expiração não passar
+despercebida como já aconteceu.
+
+> **Atenção:** HSTS não tem efeito quando o acesso é por IP (RFC 6797), e
+> certificado de IP muda a cada ~3 dias. Migrar para um nome DNS resolve os dois.
 
 ---
 
@@ -203,7 +274,11 @@ apinil/
 ├── scripts/
 │   └── install.sh                  # Script de instalação
 ├── deploy/
-│   └── known_hosts                 # Hosts SSH conhecidos
+│   ├── known_hosts                 # Hosts SSH conhecidos
+│   └── tls/                        # HTTPS do host (nginx + certbot)
+│       ├── nginx-apinil.conf       # Vhost 80/443 e proxy para os containers
+│       ├── install-tls.sh          # Instala TLS e renovação automática
+│       └── check-tls.sh            # Verifica validade/confiança do certificado
 ├── docker-compose.yml              # Orquestração dos containers
 ├── Dockerfile                      # Build da imagem web (Nginx)
 ├── nginx.conf                      # Configuração do Nginx
@@ -219,7 +294,7 @@ apinil/
 
 - ✅ Autenticação SSH com chaves ED25519
 - ✅ Controle de acesso por usuários na aplicação
-- ✅ HTTPS em produção
+- ✅ HTTPS em produção, versionado em `deploy/tls/` com renovação automática e checagem diária
 - ✅ Secrets gerenciados via GitHub Actions
 - ✅ Host key verification habilitado
 - ✅ Banco de dados PostgreSQL com senha

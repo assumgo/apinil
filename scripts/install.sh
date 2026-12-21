@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Instala o site estático da Apinil neste servidor.
-# Uso: PORT=80 ./scripts/install.sh
+# Uso: ./scripts/install.sh
+# O site escuta só em loopback; a porta pública com TLS é do nginx do host
+# (veja deploy/tls/install-tls.sh).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -13,4 +15,4 @@ fi
 version="$(tr -d '[:space:]' < VERSION 2>/dev/null || echo "desconhecida")"
 docker compose up -d --build
 docker compose ps
-echo "Apinil v${version} no ar na porta ${PORT:-8080}."
+echo "Apinil v${version} no ar em 127.0.0.1:${PORT:-8080} (site)."
