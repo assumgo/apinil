@@ -2,6 +2,14 @@
 
 O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
 
+## 0.4.0 — 2026-12-21
+
+- **Fase 3 — Designer manual**:
+  - Editor visual (canvas) com **texto, código de barras (Code128/EAN-13/Code39), QR, linha e retângulo**.
+  - Arrastar para posicionar, painel de propriedades, tamanhos em mm e DPI.
+  - **Geração de ZPL** (Zebra) e **EPL2** (Elgin) a partir do modelo interno.
+  - Salvar/editar/excluir etiquetas (modelo + campos).
+
 ## 0.3.0 — 2026-12-21
 
 - **Fase 2 — Cadastros**:
