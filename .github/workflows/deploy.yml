@@ -126,6 +126,16 @@ jobs:
           if [ -f deploy/tls/install-vhost.sh ]; then
             sudo -n bash deploy/tls/install-vhost.sh "${TLS_NAME:-$DEPLOY_HOST}" \
               || echo "AVISO: não foi possível atualizar o vhost do nginx; rode deploy/tls/install-vhost.sh no servidor." >&2
+
+            # Grupo com certificado próprio (financ/finan/etiqueta/etiquetas).
+            # Usa o mesmo template, então herda as rotas /restrito e /etiquetas.
+            if [ -d /etc/letsencrypt/live/financ.apinil.com ]; then
+              sudo -n bash deploy/tls/install-vhost.sh financ.apinil.com \
+                etiqueta.apinil.com etiquetas.apinil.com finan.apinil.com \
+                || echo "AVISO: não foi possível atualizar o vhost do grupo financ.apinil.com." >&2
+            else
+              echo "Sem certificado em /etc/letsencrypt/live/financ.apinil.com; grupo não alterado."
+            fi
           fi
 
           # O certificado é conferido, mas o deploy nunca falha por causa dele:

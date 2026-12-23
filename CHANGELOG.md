@@ -2,6 +2,11 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.29 - 2026-12-23
+
+- **Vhost multi-domínio**: o deploy passa a atualizar também o vhost do grupo `financ/finan/etiqueta/etiquetas.apinil.com` (certificado próprio), que estava com o **template antigo** e por isso **não tinha a rota `/etiquetas/`** — os domínios serviam o site e o `/restrito/`, mas davam 404 em `/etiquetas/`.
+- `install-vhost.sh` agora aceita **nomes extras de domínio**, grava um arquivo por certificado e **desabilita vhosts antigos** com os mesmos `server_name` (restaurando-os se a configuração não passar no `nginx -t`).
+
 ## 0.9.28 - 2026-12-23
 
 - **Etiquetas — importação automática**: o coletor envia ao sistema cada etiqueta convertida do BarTender assim que você a imprime (novo endpoint `/agente/importar`, com atualização por nome e preservação do código da outra linguagem).
