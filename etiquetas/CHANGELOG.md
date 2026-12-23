@@ -2,6 +2,14 @@
 
 O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
 
+## 0.13.3 — 2026-12-23
+
+- **Designer — largura e campos**:
+  - o conteúdo deixou de ficar preso a 820 px (agora até 1400 px), usando melhor telas full-HD;
+  - **lista de campos** movida para baixo do canvas — o canvas usa a **largura toda**;
+  - novo seletor **Zoom** (Ajustar à tela / 100% / 150% / 200% / 300%);
+  - corrigido o **transbordo dos campos** das propriedades (inputs agora ocupam a coluna, sem sobrepor).
+
 ## 0.13.2 — 2026-12-23
 
 - **Designer — usabilidade**:
