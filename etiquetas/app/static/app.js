@@ -883,7 +883,8 @@ async function renderImprimir() {
       estado.fontes.map((f) => '<option value="' + f.id + '">' + escapar(f.nome) + "</option>").join("") + "</select></label>" +
       '<div class="acoes"><button id="pr-previa" class="btn-sec">Ver prévia</button>' +
       '<button id="pr-imprimir" class="btn">Imprimir</button><span id="pr-msg" class="fraco"></span></div>' +
-      '<div id="pr-codigo" class="codigo"></div>' +
+      '<div id="pr-previa-area"></div>' +
+      '<details><summary class="fraco">Ver o código gerado</summary><div id="pr-codigo" class="codigo"></div></details>' +
     "</section>" +
     '<section class="cartao" style="margin-top:16px"><div class="cabeca"><h2>Histórico</h2>' +
       '<button id="pr-atualizar" class="btn-sec">Atualizar</button></div><div id="pr-historico"></div></section>'
@@ -904,19 +905,32 @@ function ajustarLinguagem() {
 
 async function previaImpressao() {
   const alvo = document.getElementById("pr-codigo");
+  const area = document.getElementById("pr-previa-area");
   const mid = Number(document.getElementById("pr-modelo").value);
   const ling = document.getElementById("pr-ling").value;
   const fid = document.getElementById("pr-fonte").value;
-  alvo.textContent = "Gerando…";
+  area.innerHTML = '<p class="carregando">Gerando…</p>';
+  alvo.textContent = "";
   try {
-    if (fid) {
-      const r = await api("/modelos/" + mid + "/lote", { method: "POST", body: { fonte_id: Number(fid), linguagem: ling, limite: 5 } });
-      alvo.textContent = r.etiquetas.length ? r.etiquetas[0].codigo : "(sem registros)";
+    const modelo = await api("/modelos/" + mid);
+    const artefato = ling === "epl" ? modelo.artefato_epl : modelo.artefato_zpl;
+    let codigo = "";
+    if (modelo.fidelidade && artefato) {
+      // Etiqueta importada: imprime o código como veio — a prévia mostra o mesmo.
+      codigo = artefato;
+    } else if (fid) {
+      const r = await api("/modelos/" + mid + "/lote", { method: "POST", body: { fonte_id: Number(fid), linguagem: ling, limite: 1 } });
+      codigo = r.etiquetas.length ? r.etiquetas[0].codigo : "";
     } else {
       const r = await api("/modelos/" + mid + "/gerar?linguagem=" + ling, { method: "POST" });
-      alvo.textContent = r.codigo;
+      codigo = r.codigo;
     }
-  } catch (erro) { alvo.textContent = erro.message; }
+    if (!codigo) { area.innerHTML = '<p class="fraco">Sem conteúdo para pré-visualizar.</p>'; return; }
+    area.innerHTML = previaHtml(codigo, ling, modelo.largura_mm, modelo.altura_mm);
+    alvo.textContent = codigo;
+  } catch (erro) {
+    area.innerHTML = '<p class="aviso">' + escapar(erro.message) + "</p>";
+  }
 }
 
 async function enviarImpressao() {
@@ -953,6 +967,213 @@ async function carregarHistorico() {
           "<td>" + escapar(i.mensagem) + "</td></tr>").join("") + "</tbody></table>"
       : '<p class="fraco">Nenhuma impressão ainda.</p>';
   } catch (erro) { alvo.innerHTML = '<p class="aviso">' + escapar(erro.message) + "</p>"; }
+}
+
+/* ===================== Pré-visualização (desenho da etiqueta) ===================== */
+
+const ALT_FONTE_EPL = { "1": 12, "2": 16, "3": 20, "4": 24, "5": 48 };
+
+function paraBytes(texto) {
+  const out = new Uint8Array(texto.length);
+  for (let i = 0; i < texto.length; i++) out[i] = texto.charCodeAt(i) & 0xff;
+  return out;
+}
+
+/** Lê o EPL2 e devolve os elementos de desenho (gráficos, textos, caixas). */
+function analisarEpl(codigo) {
+  const prims = [];
+  const meta = { largura: 799, altura: 400 };
+  let i = 0;
+  const total = codigo.length;
+  while (i < total) {
+    const inicio = i;
+    let fim = codigo.indexOf("\n", i);
+    if (fim < 0) fim = total;
+    let linha = codigo.slice(inicio, fim);
+    i = fim + 1;
+    if (linha.endsWith("\r")) linha = linha.slice(0, -1);
+    if (!linha) continue;
+    const up = linha.toUpperCase();
+
+    if (up.startsWith("ZT")) {
+      // O BarTender grava os gráficos com o conjunto rotacionado 180° (e o comando
+      // ZT diz à impressora para girar na hora de imprimir). A prévia faz o mesmo.
+      meta.girar = true;
+    } else if (up.startsWith("Q")) {
+      const p = linha.slice(1).split(",");
+      meta.altura = Number(p[0]) || meta.altura;
+    } else if (up.startsWith("q")) {
+      meta.largura = Number(linha.slice(1).split(",")[0]) || meta.largura;
+    } else if (up.startsWith("GW")) {
+      // Cabeçalho: GW x,y,larguraEmBytes,altura  — o binário pode conter vírgulas,
+      // então o cabeçalho vai até a 4ª vírgula (e não até o fim da linha).
+      let virgulas = 0, corte = -1;
+      for (let k = 2; k < linha.length; k++) {
+        if (linha[k] === ",") { virgulas++; if (virgulas === 4) { corte = k; break; } }
+      }
+      if (corte < 0) continue;
+      const cab = linha.slice(2, corte).split(",");
+      const x = Number(cab[0]), y = Number(cab[1]), w = Number(cab[2]), h = Number(cab[3]);
+      const base = inicio + corte + 1;
+      const dados = codigo.substr(base, w * h);
+      i = base + w * h;
+      if (codigo[i] === "\r") i++;
+      if (codigo[i] === "\n") i++;
+      prims.push({ tipo: "gw", x, y, w, h, dados });
+    } else if (up.startsWith("LO")) {
+      const p = linha.slice(2).split(",").map(Number);
+      prims.push({ tipo: "linha", x: p[0] || 0, y: p[1] || 0, w: p[2] || 0, h: p[3] || 1 });
+    } else if (up.startsWith("X")) {
+      const p = linha.slice(1).split(",").map(Number);
+      prims.push({ tipo: "ret", x: p[0] || 0, y: p[1] || 0, t: p[2] || 2, h: p[3] || 0, w: p[4] || 0 });
+    } else if (up.startsWith("A")) {
+      const aspas = linha.indexOf('"');
+      const fimAspas = linha.lastIndexOf('"');
+      const conteudo = aspas >= 0 ? linha.slice(aspas + 1, fimAspas) : "";
+      const p = linha.slice(1, aspas >= 0 ? aspas : undefined).replace(/,\s*$/, "").split(",");
+      prims.push({
+        tipo: "texto", x: Number(p[0]) || 0, y: Number(p[1]) || 0,
+        fonte: (p[3] || "1").trim(), hm: Number(p[4]) || 1, vm: Number(p[5]) || 1, conteudo,
+      });
+    } else if (up.startsWith("B")) {
+      const aspas = linha.indexOf('"');
+      const fimAspas = linha.lastIndexOf('"');
+      const conteudo = aspas >= 0 ? linha.slice(aspas + 1, fimAspas) : "";
+      const p = linha.slice(1, aspas >= 0 ? aspas : undefined).replace(/,\s*$/, "").split(",");
+      prims.push({
+        tipo: "barcode", x: Number(p[0]) || 0, y: Number(p[1]) || 0,
+        altura: Number(p[6]) || 60, conteudo,
+      });
+    }
+  }
+  return { meta, prims };
+}
+
+/** Lê o ZPL2 e devolve os elementos de desenho. */
+function analisarZpl(codigo) {
+  const prims = [];
+  const meta = { largura: 799, altura: 400 };
+  let x = 0, y = 0, pendente = null;
+  const partes = codigo.replace(/\r/g, "").replace(/\n/g, "").split("^");
+  for (const p of partes) {
+    if (!p) continue;
+    const up = p.toUpperCase();
+    if (up.startsWith("PW")) meta.largura = Number(p.slice(2)) || meta.largura;
+    else if (up.startsWith("LL")) meta.altura = Number(p.slice(2)) || meta.altura;
+    else if (up.startsWith("FO")) { const par = p.slice(2).split(","); x = Number(par[0]) || 0; y = Number(par[1]) || 0; }
+    else if (up.startsWith("A0") || up.startsWith("AA")) {
+      const par = p.slice(3).split(",");
+      pendente = { tipo: "texto", altura: Number(par[0]) || 30 };
+    } else if (up.startsWith("GB")) {
+      const par = p.slice(2).split(",").map(Number);
+      prims.push({ tipo: "ret", x, y, t: par[2] || 2, h: par[1] || 0, w: par[0] || 0 });
+    } else if (up.startsWith("BC") || up.startsWith("BE") || up.startsWith("B3")) {
+      const par = p.slice(2).split(",");
+      const alt = up.startsWith("B3") ? par[2] : par[1];
+      pendente = { tipo: "barcode", altura: Number(alt) || 60 };
+    } else if (up.startsWith("BQ")) {
+      pendente = { tipo: "qr" };
+    } else if (up.startsWith("FD")) {
+      let conteudo = p.slice(2);
+      if (conteudo.toUpperCase().startsWith("QA,")) conteudo = conteudo.slice(3);
+      if (pendente) { prims.push(Object.assign({ x, y, conteudo }, pendente)); pendente = null; }
+      else prims.push({ tipo: "texto", x, y, conteudo, altura: 30 });
+    }
+  }
+  return { meta, prims };
+}
+
+function desenharBarcode(ctx, p) {
+  const alt = p.altura || 60;
+  let cx = p.x, semente = 0;
+  for (let i = 0; i < (p.conteudo || "").length; i++) semente += p.conteudo.charCodeAt(i);
+  const larguras = [2, 4, 2, 6, 2, 4];
+  let k = semente % 6;
+  while (cx < p.x + alt * 2.6) {
+    const l = larguras[k % larguras.length];
+    const vazio = (k % 2) === 0;
+    if (!vazio) ctx.fillRect(cx, p.y, l, alt);
+    cx += l; k++;
+  }
+  ctx.font = "16px monospace";
+  ctx.textAlign = "center";
+  ctx.fillText(p.conteudo || "", p.x + (alt * 2.6) / 2, p.y + alt + 16);
+  ctx.textAlign = "left";
+}
+
+function gwParaCanvas(p) {
+  const larg = p.w * 8, alt = p.h;
+  const off = document.createElement("canvas");
+  off.width = Math.max(1, larg);
+  off.height = Math.max(1, alt);
+  const octx = off.getContext("2d");
+  const img = octx.createImageData(off.width, off.height);
+  const dados = paraBytes(p.dados);
+  for (let linha = 0; linha < alt; linha++) {
+    for (let col = 0; col < larg; col++) {
+      const byte = dados[linha * p.w + (col >> 3)] || 0;
+      const bit = (byte >> (7 - (col & 7))) & 1;
+      const idx = (linha * larg + col) * 4;
+      const v = bit ? 0 : 255;
+      img.data[idx] = v; img.data[idx + 1] = v; img.data[idx + 2] = v; img.data[idx + 3] = 255;
+    }
+  }
+  octx.putImageData(img, 0, 0);
+  return off;
+}
+
+function desenharPrims(canvas, analise) {
+  canvas.width = Math.max(50, analise.meta.largura);
+  canvas.height = Math.max(50, analise.meta.altura);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (analise.meta.girar) {
+    ctx.setTransform(-1, 0, 0, -1, canvas.width, canvas.height);
+  }
+  ctx.fillStyle = "#000000";
+  ctx.textBaseline = "alphabetic";
+  for (const p of analise.prims) {
+    if (p.tipo === "gw") {
+      if (p.w <= 0 || p.h <= 0) continue;
+      ctx.drawImage(gwParaCanvas(p), p.x, p.y);
+    } else if (p.tipo === "texto") {
+      const base = ALT_FONTE_EPL[p.fonte] || Number(p.fonte) || 16;
+      const alt = (p.altura || base * (p.vm || 1)) * 1;
+      ctx.font = alt + "px monospace";
+      ctx.fillText(p.conteudo || "", p.x, p.y + alt);
+    } else if (p.tipo === "linha") {
+      ctx.fillRect(p.x, p.y, Math.max(1, p.w), Math.max(1, p.h));
+    } else if (p.tipo === "ret") {
+      const t = Math.max(1, p.t);
+      ctx.fillRect(p.x, p.y, Math.max(1, p.w), t);
+      ctx.fillRect(p.x, p.y + p.h - t, Math.max(1, p.w), t);
+      ctx.fillRect(p.x, p.y, t, Math.max(1, p.h));
+      ctx.fillRect(p.x + p.w - t, p.y, t, Math.max(1, p.h));
+    } else if (p.tipo === "barcode") {
+      desenharBarcode(ctx, p);
+    } else if (p.tipo === "qr") {
+      const lado = 80;
+      ctx.strokeRect(p.x, p.y, lado, lado);
+      ctx.font = "20px monospace";
+      ctx.fillText("QR", p.x + 22, p.y + 46);
+    }
+  }
+}
+
+/** Devolve o HTML com a prévia em tamanho real (mm) da etiqueta. */
+function previaHtml(codigo, linguagem, larguraMm, alturaMm) {
+  const analise = linguagem === "epl" ? analisarEpl(codigo) : analisarZpl(codigo);
+  const canvas = document.createElement("canvas");
+  try { desenharPrims(canvas, analise); } catch (e) { return '<p class="aviso">Não foi possível desenhar a prévia.</p>'; }
+  const url = canvas.toDataURL("image/png");
+  const larg = larguraMm || (analise.meta.largura / (203 / 25.4));
+  const alt = alturaMm || (analise.meta.altura / (203 / 25.4));
+  return (
+    '<div class="previa-real"><img src="' + url + '" style="width:' + larg + "mm;height:" + alt + 'mm" alt="Prévia da etiqueta"></div>' +
+    '<p class="fraco">Tamanho real: ' + larg + " × " + alt + ' mm (1:1 na tela).</p>'
+  );
 }
 
 /* ===================== Inicialização ===================== */

@@ -2,6 +2,14 @@
 
 O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
 
+## 0.12.0 — 2026-12-23
+
+- **"Ver prévia" com o desenho real da etiqueta**: a tela de Imprimir passou a **desenhar a etiqueta** (em vez de mostrar só o código), no **tamanho real na tela** (largura × altura em mm).
+  - Nas etiquetas **importadas** (fidelidade total), a prévia renderiza o **próprio código** gerado pelo BarTender — incluindo os gráficos (`GW`).
+  - Respeita a rotação do comando `ZT` (o BarTender grava o conteúdo rotacionado 180° para essas impressoras; a impressora gira ao imprimir).
+  - Correção: o binário do `GW` pode conter **vírgulas e quebras de linha**; o cabeçalho agora é lido até a 4ª vírgula e os bytes têm o tamanho exato.
+  - O código continua acessível em **"Ver o código gerado"**.
+
 ## 0.11.0 — 2026-12-23
 
 - **Importação automática (coletor → sistema)**:
