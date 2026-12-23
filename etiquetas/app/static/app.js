@@ -996,9 +996,10 @@ function analisarEpl(codigo) {
     const up = linha.toUpperCase();
 
     if (up.startsWith("ZT")) {
-      // O BarTender grava os gráficos com o conjunto rotacionado 180° (e o comando
-      // ZT diz à impressora para girar na hora de imprimir). A prévia faz o mesmo.
+      // O BarTender grava os gráficos rotacionados 180° e com os bits invertidos
+      // (o comando ZT diz à impressora para girar/inverter ao imprimir).
       meta.girar = true;
+      meta.inverter = true;
     } else if (up.startsWith("Q")) {
       const p = linha.slice(1).split(",");
       meta.altura = Number(p[0]) || meta.altura;
@@ -1024,8 +1025,9 @@ function analisarEpl(codigo) {
       const p = linha.slice(2).split(",").map(Number);
       prims.push({ tipo: "linha", x: p[0] || 0, y: p[1] || 0, w: p[2] || 0, h: p[3] || 1 });
     } else if (up.startsWith("X")) {
+      // EPL2: X x1,y1,espessura,x2,y2 — as coordenadas são os DOIS CANTOS da caixa.
       const p = linha.slice(1).split(",").map(Number);
-      prims.push({ tipo: "ret", x: p[0] || 0, y: p[1] || 0, t: p[2] || 2, h: p[3] || 0, w: p[4] || 0 });
+      prims.push({ tipo: "ret", x: p[0] || 0, y: p[1] || 0, t: p[2] || 2, x2: p[3] || 0, y2: p[4] || 0 });
     } else if (up.startsWith("A")) {
       const aspas = linha.indexOf('"');
       const fimAspas = linha.lastIndexOf('"');
@@ -1042,6 +1044,7 @@ function analisarEpl(codigo) {
       const p = linha.slice(1, aspas >= 0 ? aspas : undefined).replace(/,\s*$/, "").split(",");
       prims.push({
         tipo: "barcode", x: Number(p[0]) || 0, y: Number(p[1]) || 0,
+        rot: Number(p[2]) || 0, narrow: Number(p[4]) || 2,
         altura: Number(p[6]) || 60, conteudo,
       });
     }
@@ -1084,24 +1087,27 @@ function analisarZpl(codigo) {
 }
 
 function desenharBarcode(ctx, p) {
-  const alt = p.altura || 60;
-  let cx = p.x, semente = 0;
-  for (let i = 0; i < (p.conteudo || "").length; i++) semente += p.conteudo.charCodeAt(i);
-  const larguras = [2, 4, 2, 6, 2, 4];
-  let k = semente % 6;
-  while (cx < p.x + alt * 2.6) {
-    const l = larguras[k % larguras.length];
-    const vazio = (k % 2) === 0;
-    if (!vazio) ctx.fillRect(cx, p.y, l, alt);
-    cx += l; k++;
+  const alt = Math.max(10, p.altura || 60);
+  const dados = p.conteudo || "";
+  const narrow = Math.max(1, p.narrow || 2);
+  const larg = Math.max(30, (11 * dados.length + 35) * narrow);
+  const rot = p.rot || 0;
+  const paraEsquerda = rot === 2 || rot === 3;
+  const x0 = paraEsquerda ? p.x - larg : p.x;
+  const y0 = paraEsquerda ? p.y - alt : p.y;
+  let semente = 0;
+  for (let i = 0; i < dados.length; i++) semente += dados.charCodeAt(i);
+  const padrao = [1, 1, 2, 1, 3, 1, 1, 2];
+  let k = semente % padrao.length;
+  let n = 0;
+  for (let cx = x0; cx < x0 + larg; ) {
+    const l = padrao[k % padrao.length] * narrow;
+    if (n % 2 === 0) ctx.fillRect(cx, y0, Math.max(1, l - 1), alt);
+    cx += l; k++; n++;
   }
-  ctx.font = "16px monospace";
-  ctx.textAlign = "center";
-  ctx.fillText(p.conteudo || "", p.x + (alt * 2.6) / 2, p.y + alt + 16);
-  ctx.textAlign = "left";
 }
 
-function gwParaCanvas(p) {
+function gwParaCanvas(p, inverter) {
   const larg = p.w * 8, alt = p.h;
   const off = document.createElement("canvas");
   off.width = Math.max(1, larg);
@@ -1113,8 +1119,9 @@ function gwParaCanvas(p) {
     for (let col = 0; col < larg; col++) {
       const byte = dados[linha * p.w + (col >> 3)] || 0;
       const bit = (byte >> (7 - (col & 7))) & 1;
+      const escuro = inverter ? (bit === 0) : (bit === 1);
       const idx = (linha * larg + col) * 4;
-      const v = bit ? 0 : 255;
+      const v = escuro ? 0 : 255;
       img.data[idx] = v; img.data[idx + 1] = v; img.data[idx + 2] = v; img.data[idx + 3] = 255;
     }
   }
@@ -1137,7 +1144,7 @@ function desenharPrims(canvas, analise) {
   for (const p of analise.prims) {
     if (p.tipo === "gw") {
       if (p.w <= 0 || p.h <= 0) continue;
-      ctx.drawImage(gwParaCanvas(p), p.x, p.y);
+      ctx.drawImage(gwParaCanvas(p, analise.meta.inverter), p.x, p.y);
     } else if (p.tipo === "texto") {
       const base = ALT_FONTE_EPL[p.fonte] || Number(p.fonte) || 16;
       const alt = (p.altura || base * (p.vm || 1)) * 1;
@@ -1147,10 +1154,15 @@ function desenharPrims(canvas, analise) {
       ctx.fillRect(p.x, p.y, Math.max(1, p.w), Math.max(1, p.h));
     } else if (p.tipo === "ret") {
       const t = Math.max(1, p.t);
-      ctx.fillRect(p.x, p.y, Math.max(1, p.w), t);
-      ctx.fillRect(p.x, p.y + p.h - t, Math.max(1, p.w), t);
-      ctx.fillRect(p.x, p.y, t, Math.max(1, p.h));
-      ctx.fillRect(p.x + p.w - t, p.y, t, Math.max(1, p.h));
+      const ex2 = p.x2 != null ? p.x2 : p.x + (p.w || 0);
+      const ey2 = p.y2 != null ? p.y2 : p.y + (p.h || 0);
+      const x1 = Math.min(p.x, ex2), x2 = Math.max(p.x, ex2);
+      const y1 = Math.min(p.y, ey2), y2 = Math.max(p.y, ey2);
+      const w = Math.max(1, x2 - x1), h = Math.max(1, y2 - y1);
+      ctx.fillRect(x1, y1, w, t);
+      ctx.fillRect(x1, y2 - t, w, t);
+      ctx.fillRect(x1, y1, t, h);
+      ctx.fillRect(x2 - t, y1, t, h);
     } else if (p.tipo === "barcode") {
       desenharBarcode(ctx, p);
     } else if (p.tipo === "qr") {

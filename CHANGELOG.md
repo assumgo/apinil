@@ -2,6 +2,10 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.32 - 2026-12-23
+
+- **Etiquetas — prévia**: corrigido o desenho das etiquetas importadas do BarTender (caixas `X` com dois cantos, gráficos `GW` invertidos pelo `ZT` e código de barras com rotação/largura). A prévia agora fica **igual ao que sai no papel**.
+
 ## 0.9.31 - 2026-12-23
 
 - **Etiquetas — prévia visual**: a tela de **Imprimir** agora **desenha a etiqueta em tamanho real**, inclusive as importadas do BarTender (fidelidade total), em vez de mostrar apenas o código.
