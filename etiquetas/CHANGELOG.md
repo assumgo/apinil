@@ -2,6 +2,13 @@
 
 O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
 
+## 0.12.1 — 2026-12-23
+
+- **Correções na prévia visual**:
+  - o comando `X` (caixa) do EPL2 usa **os dois cantos** (`x1,y1,espessura,x2,y2`); antes desenhava barras gigantes que cobriam o texto (parecia "fundo invertido" e itens sobrepostos);
+  - os gráficos (`GW`) do BarTender vêm com os bits **invertidos** (o `ZT` faz a impressora girar e inverter) — a prévia agora também inverte, ficando igual ao papel;
+  - o código de barras (`B`) passou a respeitar **rotação e largura** (antes sobrepunha outros itens).
+
 ## 0.12.0 — 2026-12-23
 
 - **"Ver prévia" com o desenho real da etiqueta**: a tela de Imprimir passou a **desenhar a etiqueta** (em vez de mostrar só o código), no **tamanho real na tela** (largura × altura em mm).
