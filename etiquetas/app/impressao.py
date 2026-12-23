@@ -21,6 +21,7 @@ class ImprimirIn(BaseModel):
     impressora_id: int
     quantidade: int = 1
     linguagem: str = ""
+    rotacao: int = 0
     valores: dict = {}
     fonte_id: int | None = None
     limite: int = 100
@@ -120,6 +121,8 @@ def imprimir(dados: ImprimirIn, user: dict = Depends(exigir_imprimir)) -> dict:
         else:
             raise HTTPException(status_code=400, detail="A etiqueta não tem campos nem código para imprimir.")
         codigo = gerador.aplicar_margem(codigo, linguagem, margem, modelo["dpi"])
+        if linguagem == "epl" and int(dados.rotacao or 0) in (90, 180, 270):
+            codigo = gerador.rotacionar_epl(codigo, dados.rotacao)
         codigo = gerador.uma_etiqueta(codigo, linguagem)
         base = _payload_bytes(codigo)
         blocos.append((base + b"\n") * dados.quantidade)

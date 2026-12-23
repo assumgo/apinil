@@ -2,6 +2,11 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.35 - 2026-12-23
+
+- **Etiquetas — rotação na impressão**: novo campo **"Rotação"** (Normal/90°/180°/270°) na tela Imprimir; a prévia mostra a etiqueta girada e o tamanho correto.
+- Em aberto: impressão diferente da prévia em alguns casos (investigando) e o `ÁLCOOL` trazer **4 cópias empilhadas** no próprio arquivo (layout do `.btw`).
+
 ## 0.9.34 - 2026-12-23
 
 - **Etiquetas**: cada envio agora imprime **uma** etiqueta. O BarTender gravava a quantidade na própria etiqueta (ex.: `P30`), e o sistema multiplicava a impressão — agora `Pn` é normalizado para `P1`.

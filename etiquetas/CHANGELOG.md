@@ -2,6 +2,13 @@
 
 O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
 
+## 0.12.4 — 2026-12-23
+
+- **Rotação na impressão**: a tela **Imprimir** ganhou o campo **"Rotação"** (Normal / 90° / 180° / 270°).
+  - Na prévia a etiqueta aparece já girada, com o tamanho correto.
+  - Para EPL, a rotação é aplicada **no servidor** (as etiquetas do BarTender são gráficas — a imagem é girada e regerada).
+  - Útil para etiquetas cujo arquivo foi gerado na vertical e precisam sair na horizontal.
+
 ## 0.12.3 — 2026-12-23
 
 - **Sempre 1 etiqueta por arquivo**: o BarTender grava a quantidade salva na etiqueta (ex.: comando `P30`), o que multiplicava a impressão a cada envio. Agora o importador e a impressão trocam `Pn` por **`P1`** — cada envio imprime **uma** etiqueta (a quantidade é escolhida na tela Imprimir).
