@@ -2,6 +2,11 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.37 - 2026-12-23
+
+- **Etiquetas — designer**: etiqueta importada exibida **fiel e limpa** no canvas (imagem real), propriedades e dados lado a lado, tamanho indicado e botão "Atualizar prévia".
+- **Etiquetas — importar**: prévia em **tamanho real** do conteúdo colado e dos arquivos `zpl`/`epl` antes de importar.
+
 ## 0.9.36 - 2026-12-23
 
 - **Etiquetas — painel**: layout melhorado, com **lista selecionável** e **prévia em tamanho real** da etiqueta escolhida (atalho "Abrir no designer").

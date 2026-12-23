@@ -2,6 +2,15 @@
 
 O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
 
+## 0.13.1 — 2026-12-23
+
+- **Designer reformulado**:
+  - a etiqueta **importada** (fidelidade) aparece **fiel e limpa** no canvas (imagem real do código, sem caixas sobrepostas);
+  - aviso de que a impressão usa o código original, com atalho para criar uma etiqueta nova;
+  - **Propriedades do campo** e **Dados (tags)** lado a lado, abaixo do canvas;
+  - tamanho da etiqueta (mm × DPI) indicado abaixo do canvas e botão **"Atualizar prévia"**.
+- **Prévia no Importar**: novo botão **"Ver prévia (tamanho real)"** para o ZPL/EPL colado e prévia automática ao escolher um arquivo (`zpl`/`epl`/`prn`/`txt`).
+
 ## 0.13.0 — 2026-12-23
 
 - **Painel do menu Etiquetas** reformulado:
