@@ -120,6 +120,7 @@ def imprimir(dados: ImprimirIn, user: dict = Depends(exigir_imprimir)) -> dict:
         else:
             raise HTTPException(status_code=400, detail="A etiqueta não tem campos nem código para imprimir.")
         codigo = gerador.aplicar_margem(codigo, linguagem, margem, modelo["dpi"])
+        codigo = gerador.uma_etiqueta(codigo, linguagem)
         base = _payload_bytes(codigo)
         blocos.append((base + b"\n") * dados.quantidade)
     payload_bytes = b"".join(blocos)

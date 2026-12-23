@@ -2,6 +2,10 @@
 
 O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
 
+## 0.12.3 — 2026-12-23
+
+- **Sempre 1 etiqueta por arquivo**: o BarTender grava a quantidade salva na etiqueta (ex.: comando `P30`), o que multiplicava a impressão a cada envio. Agora o importador e a impressão trocam `Pn` por **`P1`** — cada envio imprime **uma** etiqueta (a quantidade é escolhida na tela Imprimir).
+
 ## 0.12.2 — 2026-12-23
 
 - **Margem superior ajustável por impressora** (em mm): desloca o conteúdo para baixo ao imprimir — útil para etiquetas cujo desenho chega muito perto da borda (ex.: título cortado).

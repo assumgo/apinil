@@ -196,6 +196,15 @@ def deslocar_zpl(codigo: str, dy: int) -> str:
     return re.sub(r"\^FO(-?\d+),(-?\d+)", troca, codigo)
 
 
+def uma_etiqueta(codigo: str, linguagem: str) -> str:
+    """Garante UMA etiqueta por arquivo: no EPL, troca o comando 'Pn' (n cópias) por 'P1'.
+    O BarTender grava a quantidade salva na etiqueta (ex.: P30), o que multiplicava a
+    impressão a cada envio."""
+    if linguagem != "epl":
+        return codigo
+    return re.sub(r"(?m)^[ \t]*P\d+[ \t]*\r?$", "P1", codigo)
+
+
 def aplicar_margem(codigo: str, linguagem: str, margem_mm: float, dpi: int) -> str:
     """Aplica a margem superior (mm). Em etiquetas do BarTender (ZT) o conteúdo é
     gravado rotacionado, então descer no papel equivale a diminuir o Y."""

@@ -227,6 +227,7 @@ async def importar_arquivo(arquivo: UploadFile = File(...), user: dict = Depends
         # latin-1 preserva os bytes 0-255 (o EPL/ZPL do BarTender tem gráficos binários).
         texto = conteudo.decode("latin-1")
         linguagem = "epl" if ext == ".epl" else "zpl"
+        texto = gerador.uma_etiqueta(texto, linguagem)
         modelo = parse_epl(texto) if linguagem == "epl" else parse_zpl(texto)
         artefatos = ({"artefato_zpl": "", "artefato_epl": texto} if linguagem == "epl"
                      else {"artefato_zpl": texto, "artefato_epl": ""})
@@ -389,6 +390,7 @@ def agente_importar(dados: ImportarAgenteIn, user: dict = Depends(exigir_agente)
         raise HTTPException(status_code=400, detail="Conteúdo vazio.")
 
     texto = conteudo.decode("latin-1")
+    texto = gerador.uma_etiqueta(texto, dados.linguagem)
     if dados.linguagem == "epl":
         modelo = parse_epl(texto)
         artefato_zpl, artefato_epl = "", texto
