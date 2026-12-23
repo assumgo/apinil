@@ -2,6 +2,12 @@
 
 O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
 
+## 0.13.4 — 2026-12-23
+
+- **Correção do zoom no designer**: a escala não era recalculada (ficava fixa). Agora:
+  - **Ajustar à tela** ocupa a área disponível (mínimo ~130% do tamanho real);
+  - **Zoom (edição)**: `100% (real)`, `150%`, `200%`, `300%`, `400%`, `600%` — amplia a etiqueta para editar detalhes pequenos (ex.: 100×50 mm em 300% = 1134×567 px).
+
 ## 0.13.3 — 2026-12-23
 
 - **Designer — largura e campos**:

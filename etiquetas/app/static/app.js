@@ -464,13 +464,14 @@ function calcularEscala() {
   const pxPorMm = 96 / 25.4; // tamanho real na tela
   if (zoomDesigner !== "auto") {
     const z = Number(zoomDesigner) || 100;
-    return Math.max(1, Math.min(20, (pxPorMm * z) / 100));
+    return Math.max(1, Math.min(30, (pxPorMm * z) / 100));
   }
   const palco = document.querySelector(".etq-palco");
   const dispW = palco && palco.clientWidth > 0 ? palco.clientWidth - 40 : 640;
   const dispH = Math.max(280, Math.round(window.innerHeight * 0.6));
   const s = Math.min(dispW / (etq.largura_mm || 100), dispH / (etq.altura_mm || 50));
-  return Math.max(2, Math.min(10, s));
+  // nunca menor que ~130% do tamanho real (fica difícil editar detalhes)
+  return Math.max(5, Math.min(12, s));
 }
 
 function rotuloCampo(c) {
@@ -521,8 +522,8 @@ async function renderDesigner() {
       '<div class="designer-topo">' +
         '<label class="campo" style="margin:0;flex:1">Etiqueta<select id="sel-etq">' +
         (opcoesEtq || '<option value="">(nenhuma)</option>') + "</select></label>" +
-        '<label class="campo" style="margin:0;width:150px">Zoom<select id="sel-zoom">' +
-        opcoes([{ v: "auto", t: "Ajustar à tela" }, { v: 100, t: "100%" }, { v: 150, t: "150%" }, { v: 200, t: "200%" }, { v: 300, t: "300%" }], zoomDesigner) +
+        '<label class="campo" style="margin:0;width:170px">Zoom (edição)<select id="sel-zoom">' +
+        opcoes([{ v: "auto", t: "Ajustar à tela" }, { v: 100, t: "100% (real)" }, { v: 150, t: "150%" }, { v: 200, t: "200%" }, { v: 300, t: "300%" }, { v: 400, t: "400%" }, { v: 600, t: "600%" }], zoomDesigner) +
         "</select></label>" +
         '<div class="acoes" style="margin:0">' +
         '<button id="nova-etq" class="btn">+ Nova</button>' +
@@ -651,6 +652,7 @@ async function gerarFundo() {
 function desenharCanvas() {
   const canvas = document.getElementById("etq-canvas");
   if (!canvas) return;
+  escalaAtual = calcularEscala();
   canvas.style.width = Math.round(etq.largura_mm * escalaAtual) + "px";
   canvas.style.height = Math.round(etq.altura_mm * escalaAtual) + "px";
   canvas.innerHTML = "";
