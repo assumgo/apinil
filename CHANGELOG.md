@@ -2,6 +2,11 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.28 - 2026-12-23
+
+- **Etiquetas — importação automática**: o coletor envia ao sistema cada etiqueta convertida do BarTender assim que você a imprime (novo endpoint `/agente/importar`, com atualização por nome e preservação do código da outra linguagem).
+- Documentação do fluxo de conversão para **vários usuários em várias máquinas** (conversão centralizada; usuários só imprimem).
+
 ## 0.9.27 - 2026-12-23
 
 - **Módulo Etiquetas**: **guia do usuário** para treinamento (`etiquetas/GUIA-USUARIO.md`) —

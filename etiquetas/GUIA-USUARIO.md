@@ -71,8 +71,9 @@ O BarTender precisa **converter** a etiqueta uma vez (o sistema não lê o `.btw
 3. A etiqueta entra com **fidelidade total** (imprime exatamente como no BarTender).
    No Designer há a opção **"Imprimir o código importado como veio"** — deixe marcada.
 
-> Há um script de apoio: `agente\coletor-btw.ps1` fica rodando e salva cada etiqueta
-> impressa automaticamente em `C:\apinil-etiquetas\convertidas`.
+> Há um script de apoio: `agente\coletor-btw.ps1` fica rodando e **importa a etiqueta
+> automaticamente** no sistema assim que você a imprime no BarTender — sem precisar
+> enviar o arquivo à mão. Se a etiqueta já existir (mesmo nome), ela é **atualizada**.
 
 ---
 

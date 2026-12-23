@@ -205,14 +205,19 @@ importar no sistema em **Importar → Enviar arquivo**.
 ### Modo do dia a dia (recomendado)
 
 Deixe o **coletor** rodando e imprima as etiquetas conforme a necessidade — ele
-salva cada uma automaticamente, com o nome da etiqueta:
+salva e **já importa no sistema** automaticamente, com o nome da etiqueta:
 
 ```powershell
 pwsh -File agente\coletor-btw.ps1
 ```
 
-Aí é só: abrir a `.btw`, **Ctrl+P → ETQ-Arquivo → Enter**. O arquivo aparece em
-`C:\apinil-etiquetas\convertidas\<nome>.epl`, pronto para importar.
+Aí é só: abrir a `.btw`, **Ctrl+P → ETQ-Arquivo → Enter**. A etiqueta **aparece no
+sistema na hora** (com fidelidade total) e uma cópia fica em
+`C:\apinil-etiquetas\convertidas\<nome>.epl`.
+
+- Se a etiqueta **já existir** (mesmo nome, importada), ela é **atualizada** — não duplica.
+- O servidor e o token vêm do `agente.config.json`. Sem token, o coletor só salva os
+  arquivos (`-NaoImportar` força esse modo).
 
 ## 12. Checklist final
 - [ ] Impressora de saída em arquivo criada com o driver correto.
