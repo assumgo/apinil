@@ -263,7 +263,7 @@ async function renderImpressoras() {
 
 function formImpressora(item) {
   const alvo = document.getElementById("form-imp");
-  const i = item || { nome: "", marca: "zebra", modelo: "", linguagem: "zpl", conexao: "rede", endereco: "", porta: 9100, nome_local: "", dpi: 203, largura_mm: 100, altura_mm: 50, gap_mm: 3, ativo: true };
+  const i = item || { nome: "", marca: "zebra", modelo: "", linguagem: "zpl", conexao: "rede", endereco: "", porta: 9100, nome_local: "", dpi: 203, largura_mm: 100, altura_mm: 50, gap_mm: 3, margem_mm: 0, ativo: true };
   alvo.innerHTML =
     '<div class="cabeca"><h2>' + (item ? "Editar impressora" : "Nova impressora") + "</h2>" +
     (item ? '<button id="exc-imp" class="btn-perigo">Excluir</button>' : "") + "</div>" +
@@ -284,7 +284,8 @@ function formImpressora(item) {
     '<label class="campo">Altura (mm)<input id="i-alt" type="number" step="0.1" value="' + i.altura_mm + '"></label></div>' +
     '<div class="dupla">' +
     '<label class="campo">Gap entre etiquetas (mm)<input id="i-gap" type="number" step="0.1" value="' + (i.gap_mm != null ? i.gap_mm : 3) + '"></label>' +
-    '<label class="caixa" style="align-self:end"><input type="checkbox" id="i-ativo"' + (i.ativo ? " checked" : "") + "> Ativa</label></div>" +
+    '<label class="campo">Margem superior (mm)<input id="i-margem" type="number" step="0.1" value="' + (i.margem_mm != null ? i.margem_mm : 0) + '"></label></div>' +
+    '<label class="caixa"><input type="checkbox" id="i-ativo"' + (i.ativo ? " checked" : "") + "> Ativa</label>" +
     '<div class="acoes"><button id="salvar-imp" class="btn">Salvar</button>' +
     (item ? '<button id="testar-imp" class="btn-sec">Testar</button>' : "") +
     '<span id="imp-msg" class="fraco"></span></div>';
@@ -310,6 +311,7 @@ function formImpressora(item) {
     largura_mm: Number(document.getElementById("i-larg").value) || 100,
     altura_mm: Number(document.getElementById("i-alt").value) || 50,
     gap_mm: Number(document.getElementById("i-gap").value) || 0,
+    margem_mm: Number(document.getElementById("i-margem").value) || 0,
     ativo: document.getElementById("i-ativo").checked,
   });
 

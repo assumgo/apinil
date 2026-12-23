@@ -50,14 +50,16 @@ def _carregar_modelo(conn, modelo_id: int):
 
 def _carregar_impressora(conn, impressora_id: int):
     row = conn.execute(
-        "SELECT nome, marca, linguagem, conexao, endereco, porta, nome_local, gap_mm FROM etq_impressora WHERE id = %s",
+        "SELECT nome, marca, linguagem, conexao, endereco, porta, nome_local, gap_mm, margem_mm "
+        "FROM etq_impressora WHERE id = %s",
         (impressora_id,),
     ).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="Impressora não encontrada.")
     return {
         "nome": row[0], "marca": row[1], "linguagem": row[2], "conexao": row[3],
-        "endereco": row[4], "porta": row[5], "nome_local": row[6], "gap_mm": float(row[7]),
+        "endereco": row[4], "porta": row[5], "nome_local": row[6],
+        "gap_mm": float(row[7]), "margem_mm": float(row[8]),
     }
 
 
@@ -104,18 +106,21 @@ def imprimir(dados: ImprimirIn, user: dict = Depends(exigir_imprimir)) -> dict:
         registros = [{str(k): "" if v is None else str(v) for k, v in dados.valores.items()}]
 
     artefato = artefato_epl if linguagem == "epl" else artefato_zpl
+    margem = impressora["margem_mm"]
     blocos: list[bytes] = []
     for reg in registros:
         if fidelidade and artefato:
             # Código importado como veio (fidelidade total, ex.: etiqueta do BarTender).
-            base = gerador.artefato_bytes(artefato)
+            codigo = gerador.decodificar_artefato(artefato)
         elif campos:
             resolvidos = gerador.aplicar_valores(campos, reg)
-            base = _payload_bytes(gerador.para_codigo(modelo, resolvidos, linguagem))
+            codigo = gerador.para_codigo(modelo, resolvidos, linguagem)
         elif artefato:
-            base = gerador.artefato_bytes(artefato)
+            codigo = gerador.decodificar_artefato(artefato)
         else:
             raise HTTPException(status_code=400, detail="A etiqueta não tem campos nem código para imprimir.")
+        codigo = gerador.aplicar_margem(codigo, linguagem, margem, modelo["dpi"])
+        base = _payload_bytes(codigo)
         blocos.append((base + b"\n") * dados.quantidade)
     payload_bytes = b"".join(blocos)
     total = dados.quantidade * len(registros)
