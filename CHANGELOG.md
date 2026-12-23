@@ -2,6 +2,10 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.33 - 2026-12-23
+
+- **Etiquetas**: novo campo **"Margem superior (mm)"** no cadastro da impressora — desloca o conteúdo ao imprimir, para etiquetas cujo desenho chega muito perto da borda (título cortado). Use o mínimo necessário (1–2 mm).
+
 ## 0.9.32 - 2026-12-23
 
 - **Etiquetas — prévia**: corrigido o desenho das etiquetas importadas do BarTender (caixas `X` com dois cantos, gráficos `GW` invertidos pelo `ZT` e código de barras com rotação/largura). A prévia agora fica **igual ao que sai no papel**.

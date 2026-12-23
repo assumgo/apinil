@@ -2,6 +2,13 @@
 
 O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
 
+## 0.12.2 — 2026-12-23
+
+- **Margem superior ajustável por impressora** (em mm): desloca o conteúdo para baixo ao imprimir — útil para etiquetas cujo desenho chega muito perto da borda (ex.: título cortado).
+  - Funciona para etiquetas **importadas** (fidelidade total) e para as do **designer**.
+  - Em etiquetas do BarTender (com `ZT`), o conteúdo é gravado rotacionado, então a margem é aplicada no sentido correto.
+  - Atenção: a margem desloca o conjunto — o excesso sai do lado oposto, então use o mínimo necessário (1–2 mm).
+
 ## 0.12.1 — 2026-12-23
 
 - **Correções na prévia visual**:

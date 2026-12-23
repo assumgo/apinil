@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import re
 
 MM = 25.4
 
@@ -131,6 +132,85 @@ def artefato_bytes(guardado: str) -> bytes:
 
 def decodificar_artefato(guardado: str) -> str:
     return artefato_bytes(guardado).decode("latin-1", "replace")
+
+
+# --------------------------- margem superior ---------------------------
+
+def _ajustar_campo(linha: str, indice: int, delta: int) -> str:
+    """Soma delta no campo numérico indicado, sem tocar no texto entre aspas."""
+    aspas = linha.find('"')
+    corte = aspas if aspas >= 0 else len(linha)
+    prefixo = linha[:corte]
+    sufixo = linha[corte:]
+    campos = prefixo.split(",")
+    if indice < len(campos):
+        try:
+            campos[indice] = str(int(float(campos[indice])) + delta)
+        except ValueError:
+            return linha
+    return ",".join(campos) + sufixo
+
+
+def deslocar_epl(codigo: str, dy: int) -> str:
+    """Desloca todas as coordenadas Y do EPL2 por dy dots (preserva o binário do GW)."""
+    if not dy:
+        return codigo
+    saida = []
+    em_gw = False
+    i = 0
+    total = len(codigo)
+    while i < total:
+        inicio = i
+        fim = codigo.find("\n", i)
+        if fim < 0:
+            fim = total
+        linha = codigo[inicio:fim]
+        i = fim + 1
+        up = linha.upper()
+        if up.startswith("GW"):
+            partes = linha.split(",", 4)
+            if len(partes) == 5:
+                try:
+                    partes[1] = str(int(float(partes[1])) + dy)
+                except ValueError:
+                    pass
+                linha = ",".join(partes)
+        elif up.startswith("LO"):
+            linha = _ajustar_campo(linha, 1, dy)
+        elif up.startswith("X"):
+            linha = _ajustar_campo(_ajustar_campo(linha, 1, dy), 4, dy)
+        elif up.startswith("A") or (up.startswith("B") and not up.startswith("b")):
+            linha = _ajustar_campo(linha, 1, dy)
+        saida.append(linha)
+    return "\n".join(saida)
+
+
+def deslocar_zpl(codigo: str, dy: int) -> str:
+    """Desloca as coordenadas Y do ZPL (^FO x,y) por dy dots."""
+    if not dy:
+        return codigo
+
+    def troca(m):
+        return f"^FO{m.group(1)},{int(m.group(2)) + dy}"
+
+    return re.sub(r"\^FO(-?\d+),(-?\d+)", troca, codigo)
+
+
+def aplicar_margem(codigo: str, linguagem: str, margem_mm: float, dpi: int) -> str:
+    """Aplica a margem superior (mm). Em etiquetas do BarTender (ZT) o conteúdo é
+    gravado rotacionado, então descer no papel equivale a diminuir o Y."""
+    try:
+        margem = float(margem_mm or 0)
+    except (TypeError, ValueError):
+        margem = 0.0
+    if margem <= 0:
+        return codigo
+    dy = int(round(margem / MM * int(dpi or 203)))
+    if linguagem == "epl":
+        if re.search(r"(?m)^ZT\s*$", codigo):
+            dy = -dy
+        return deslocar_epl(codigo, dy)
+    return deslocar_zpl(codigo, dy)
 
 
 def para_zpl(modelo: dict, campos: list[dict]) -> str:
