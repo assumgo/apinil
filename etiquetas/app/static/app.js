@@ -443,7 +443,7 @@ function formFonte(item) {
 
 /* ===================== Designer ===================== */
 
-const ESCALA = 3.4;
+const ESCALA = 3.0;
 let etq = null;
 let arrastando = null;
 
@@ -524,26 +524,32 @@ function desenharDesigner() {
     '<div class="cabeca"><h2>' + escapar(etq.nome) + "</h2>" +
     (etq.origem === "importado" ? '<span class="fraco">importada' + (etq.arquivo_nome ? " de " + escapar(etq.arquivo_nome) : "") + "</span>" : "") +
     '<button id="exc-etq" class="btn-perigo">Excluir</button></div>' +
-    ((etq.artefato_epl || etq.artefato_zpl) ? '<label class="caixa"><input type="checkbox" id="e-fidelidade"' + (etq.fidelidade ? " checked" : "") + "> Imprimir o código importado como veio (fidelidade total — ignora os campos acima)</label>" : "") +
     '<div class="dupla">' +
     '<label class="campo">Nome<input id="e-nome" value="' + escapar(etq.nome) + '"></label>' +
     '<label class="campo">DPI<select id="e-dpi">' + opcoes([{ v: 203, t: "203" }, { v: 300, t: "300" }, { v: 600, t: "600" }], etq.dpi) + "</select></label></div>" +
     '<div class="dupla">' +
     '<label class="campo">Largura (mm)<input id="e-larg" type="number" step="0.1" value="' + etq.largura_mm + '"></label>' +
     '<label class="campo">Altura (mm)<input id="e-alt" type="number" step="0.1" value="' + etq.altura_mm + '"></label></div>' +
-    '<div class="barra-designer">' +
-    '<button class="btn-sec" data-add="texto">+ Texto</button>' +
-    '<button class="btn-sec" data-add="barcode">+ Código de barras</button>' +
-    '<button class="btn-sec" data-add="qr">+ QR</button>' +
-    '<button class="btn-sec" data-add="linha">+ Linha</button>' +
-    '<button class="btn-sec" data-add="retangulo">+ Retângulo</button></div>' +
-    '<div class="etq-palco"><div class="etq-canvas" id="etq-canvas" style="width:' + larguraPx + "px;height:" + alturaPx + 'px"></div></div>' +
+    ((etq.artefato_epl || etq.artefato_zpl) ? '<label class="caixa"><input type="checkbox" id="e-fidelidade"' + (etq.fidelidade ? " checked" : "") + "> Imprimir o código importado como veio (fidelidade total)</label>" : "") +
+    ((etq.artefato_epl || etq.artefato_zpl) && etq.fidelidade
+      ? '<p class="fraco">Etiqueta importada: a impressão usa o código original do BarTender. Para criar/editar um layout, use <a href="#/designer">+ Nova</a> ou desmarque a fidelidade (os campos interpretados são aproximados).</p>'
+      : '<div class="barra-designer">' +
+        '<button class="btn-sec" data-add="texto">+ Texto</button>' +
+        '<button class="btn-sec" data-add="barcode">+ Código de barras</button>' +
+        '<button class="btn-sec" data-add="qr">+ QR</button>' +
+        '<button class="btn-sec" data-add="linha">+ Linha</button>' +
+        '<button class="btn-sec" data-add="retangulo">+ Retângulo</button></div>') +
+    '<div class="etq-palco"><div class="etq-canvas" id="etq-canvas"></div></div>' +
+    '<p class="fraco" style="text-align:center">' + etq.largura_mm + " × " + etq.altura_mm + " mm · " + etq.dpi + " dpi" +
+    ((etq.artefato_epl || etq.artefato_zpl) && etq.fidelidade ? " · exibindo a etiqueta importada" : "") + "</p>" +
     '<div class="acoes"><button id="salvar-etq" class="btn">Salvar</button>' +
     '<button id="gerar-zpl" class="btn-sec">Ver ZPL</button>' +
-    '<button id="gerar-epl" class="btn-sec">Ver EPL</button></div>' +
+    '<button id="gerar-epl" class="btn-sec">Ver EPL</button>' +
+    '<button id="regerar-previa" class="btn-sec">Atualizar prévia</button></div>' +
     '<div id="etq-codigo" class="codigo"></div>' +
-    '<div class="bloco"><h3>Dados (tags)</h3><div id="etq-dados"></div></div>' +
-    '<div class="bloco"><h3>Propriedades do campo</h3><div id="etq-props"></div></div>';
+    '<div class="designer-info">' +
+    '<div class="bloco"><h3>Propriedades do campo</h3><div id="etq-props"></div></div>' +
+    '<div class="bloco"><h3>Dados (tags)</h3><div id="etq-dados"></div></div></div>';
 
   document.getElementById("e-dpi").addEventListener("change", (e) => { etq.dpi = Number(e.target.value); });
   document.getElementById("e-larg").addEventListener("change", (e) => { etq.largura_mm = Number(e.target.value) || 100; desenharCanvas(); });
@@ -553,10 +559,29 @@ function desenharDesigner() {
   document.getElementById("exc-etq").addEventListener("click", excluirEtiqueta);
   document.getElementById("gerar-zpl").addEventListener("click", () => gerarCodigo("zpl"));
   document.getElementById("gerar-epl").addEventListener("click", () => gerarCodigo("epl"));
+  document.getElementById("regerar-previa").addEventListener("click", () => {
+    const f = document.getElementById("e-fidelidade");
+    etq.fidelidade = f ? f.checked : etq.fidelidade;
+    gerarFundo().then(desenharCanvas);
+  });
 
   desenharCanvas();
   desenharProps();
   desenharDados();
+  gerarFundo().then(desenharCanvas);
+}
+
+/** Gera a imagem fiel da etiqueta (código importado) para usar como fundo do canvas. */
+async function gerarFundo() {
+  if (!etq) return;
+  etq._fundo = null;
+  const artefato = etq.artefato_epl || etq.artefato_zpl;
+  if (!(etq.fidelidade && artefato)) return;
+  try {
+    const linguagem = etq.artefato_epl ? "epl" : "zpl";
+    const img = imagemPrevia(artefato, linguagem);
+    if (img) etq._fundo = img.url;
+  } catch (e) { /* sem fundo */ }
 }
 
 function desenharCanvas() {
@@ -565,7 +590,14 @@ function desenharCanvas() {
   canvas.style.width = Math.round(etq.largura_mm * ESCALA) + "px";
   canvas.style.height = Math.round(etq.altura_mm * ESCALA) + "px";
   canvas.innerHTML = "";
-  etq.campos.forEach((c, idx) => {
+  if (etq._fundo) {
+    const fundo = document.createElement("img");
+    fundo.className = "etq-fundo";
+    fundo.src = etq._fundo;
+    canvas.appendChild(fundo);
+  }
+  const soImagem = Boolean(etq._fundo);
+  if (!soImagem) etq.campos.forEach((c, idx) => {
     const el = document.createElement("div");
     el.className = "etq-campo" + (idx === etq.selecionado ? " sel" : "");
     el.dataset.idx = idx;
@@ -819,7 +851,9 @@ async function renderImportar() {
       '<label class="campo">Linguagem<select id="im-ling">' +
       opcoes([{ v: "zpl", t: "ZPL (Zebra)" }, { v: "epl", t: "EPL2 (Elgin)" }], "zpl") + "</select></label></div>" +
       '<label class="campo">Conteúdo<textarea id="im-conteudo" rows="8" placeholder="^XA&#10;^FO48,40^A0N,30,18^FDTexto^FS&#10;^XZ"></textarea></label>' +
-      '<div class="acoes"><button id="im-importar" class="btn">Importar</button><span id="im-msg" class="fraco"></span></div>' +
+      '<div class="acoes"><button id="im-importar" class="btn">Importar</button>' +
+      '<button id="im-previa" class="btn-sec">Ver prévia (tamanho real)</button><span id="im-msg" class="fraco"></span></div>' +
+      '<div id="im-previa-area"></div>' +
     "</section>" +
     '<section class="cartao" style="margin-top:16px">' +
       '<div class="cabeca"><h2>Enviar arquivo</h2></div>' +
@@ -832,7 +866,9 @@ async function renderImportar() {
       '<button id="im-atualizar" class="btn-sec">Atualizar</button></div><div id="im-conversoes"></div></section>'
   );
   document.getElementById("im-importar").addEventListener("click", importarTexto);
+  document.getElementById("im-previa").addEventListener("click", previaImportar);
   document.getElementById("im-enviar").addEventListener("click", enviarArquivo);
+  document.getElementById("im-arquivo").addEventListener("change", (e) => previaArquivo(e.target.files[0]));
   document.getElementById("im-atualizar").addEventListener("click", carregarConversoes);
   carregarConversoes();
 }
@@ -852,6 +888,35 @@ async function importarTexto() {
     msg.className = "ok";
     setTimeout(() => abrirEtiquetaEIr(r.id), 600);
   } catch (erro) { msg.textContent = erro.message; msg.className = "aviso"; }
+}
+
+function previaImportar() {
+  const area = document.getElementById("im-previa-area");
+  const ling = document.getElementById("im-ling").value;
+  const codigo = document.getElementById("im-conteudo").value;
+  if (!codigo.trim()) {
+    area.innerHTML = '<p class="fraco">Cole o conteúdo ZPL/EPL para ver a prévia.</p>';
+    return;
+  }
+  area.innerHTML = previaHtml(codigo, ling, null, null, 0);
+}
+
+async function previaArquivo(arquivo) {
+  const area = document.getElementById("im-previa-area");
+  if (!arquivo) return;
+  const ext = (arquivo.name.split(".").pop() || "").toLowerCase();
+  if (["zpl", "epl", "prn", "txt"].indexOf(ext) < 0) {
+    area.innerHTML = '<p class="fraco">A prévia está disponível para arquivos ZPL/EPL.</p>';
+    return;
+  }
+  try {
+    const buf = new Uint8Array(await arquivo.arrayBuffer());
+    let texto = "";
+    for (let i = 0; i < buf.length; i++) texto += String.fromCharCode(buf[i]);
+    area.innerHTML = previaHtml(texto, ext === "epl" ? "epl" : "zpl", null, null, 0);
+  } catch (e) {
+    area.innerHTML = '<p class="aviso">Não foi possível ler o arquivo.</p>';
+  }
 }
 
 async function enviarArquivo() {
@@ -1231,10 +1296,22 @@ function desenharPrims(canvas, analise) {
 }
 
 /** Devolve o HTML com a prévia em tamanho real (mm) da etiqueta. */
+function imagemPrevia(codigo, linguagem) {
+  try {
+    const analise = linguagem === "epl" ? analisarEpl(codigo) : analisarZpl(codigo);
+    const canvas = document.createElement("canvas");
+    desenharPrims(canvas, analise);
+    return { url: canvas.toDataURL("image/png"), canvas, analise };
+  } catch (e) {
+    return null;
+  }
+}
+
 function previaHtml(codigo, linguagem, larguraMm, alturaMm, rotacao) {
-  const analise = linguagem === "epl" ? analisarEpl(codigo) : analisarZpl(codigo);
-  const canvas = document.createElement("canvas");
-  try { desenharPrims(canvas, analise); } catch (e) { return '<p class="aviso">Não foi possível desenhar a prévia.</p>'; }
+  const r = imagemPrevia(codigo, linguagem);
+  if (!r) return '<p class="aviso">Não foi possível desenhar a prévia.</p>';
+  const canvas = r.canvas;
+  const analise = r.analise;
   let larg = larguraMm || analise.meta.largura / (203 / 25.4);
   let alt = alturaMm || analise.meta.altura / (203 / 25.4);
   const graus = Number(rotacao || 0) % 360;
@@ -1252,9 +1329,11 @@ function previaHtml(codigo, linguagem, larguraMm, alturaMm, rotacao) {
     if (troca) { const t = larg; larg = alt; alt = t; }
   }
   const url = final.toDataURL("image/png");
+  const largFmt = Math.round(larg * 100) / 100;
+  const altFmt = Math.round(alt * 100) / 100;
   return (
-    '<div class="previa-real"><img src="' + url + '" style="width:' + larg + "mm;height:" + alt + 'mm" alt="Prévia da etiqueta"></div>' +
-    '<p class="fraco">Tamanho real: ' + larg + " × " + alt + ' mm (1:1 na tela).</p>'
+    '<div class="previa-real"><img src="' + url + '" style="width:' + largFmt + "mm;height:" + altFmt + 'mm" alt="Prévia da etiqueta"></div>' +
+    '<p class="fraco">Tamanho real: ' + largFmt + " × " + altFmt + ' mm (1:1 na tela).</p>'
   );
 }
 
