@@ -1,4 +1,4 @@
-<#
+﻿<#
   Agente local do módulo Etiquetas (Windows).
 
   Roda na máquina Windows que tem o BarTender UltraLite e os drivers

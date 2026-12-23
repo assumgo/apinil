@@ -1,4 +1,4 @@
-<#
+﻿<#
   Coletor de etiquetas BarTender (.btw/.lbl) convertidas.
 
   Fica rodando em segundo plano. Sempre que você imprimir uma etiqueta do
