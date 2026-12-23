@@ -129,4 +129,10 @@ body {
 .metric strong { font-size: 26px; color: var(--tinta-forte); font-variant-numeric: tabular-nums; }
 .metric-rotulo { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--cinza); }
 a.btn, a.btn-sec, a.btn-perigo { text-decoration: none; display: inline-flex; align-items: center; }
+.previa-real {
+  background: #e9efe9; border: 1px solid var(--linha); border-radius: 10px;
+  padding: 12px; margin-top: 10px; display: flex; justify-content: center; overflow: auto;
+}
+.previa-real img { display: block; background: #fff; box-shadow: 0 0 0 1px #000; }
+details > summary { cursor: pointer; margin-top: 12px; }
 @media (max-width: 900px) { .metricas { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

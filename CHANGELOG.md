@@ -2,6 +2,11 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.31 - 2026-12-23
+
+- **Etiquetas — prévia visual**: a tela de **Imprimir** agora **desenha a etiqueta em tamanho real**, inclusive as importadas do BarTender (fidelidade total), em vez de mostrar apenas o código.
+- Diagnóstico da conversão `.btw`: o conteúdo do BarTender é gravado rotacionado 180° (comando `ZT`) e a etiqueta `RQ 011` tem o título a **~1 mm do topo** — margem muito justa, que faz o topo cortar na impressão.
+
 ## 0.9.30 - 2026-12-23
 
 - **Correção do vhost do grupo `etiqueta.apinil.com`**: o `install-vhost.sh` agora **localiza o certificado** em `/etc/letsencrypt/live` pelo **SAN do domínio** (a pasta do certificado não estava com o nome `financ.apinil.com`). Com isso o vhost do grupo passa a ser gerado com o template atual e o **`/etiquetas/` funciona** nesses domínios.
