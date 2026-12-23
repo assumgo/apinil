@@ -61,7 +61,7 @@ body {
 
 .painel {
   margin-top: 18px; background: var(--painel); border: 1px solid var(--linha);
-  border-radius: 16px; padding: 20px 22px; max-width: 820px;
+  border-radius: 16px; padding: 20px 22px; max-width: 1400px;
 }
 .painel h2 { margin: 0 0 8px; font-size: 18px; color: var(--tinta-forte); }
 .painel p { margin: 0 0 10px; color: var(--cinza); line-height: 1.5; }
@@ -85,12 +85,14 @@ body {
 .campo input, .campo select {
   background: var(--painel-2); color: var(--tinta); border: 1px solid var(--linha);
   border-radius: 10px; padding: 8px 10px; font: inherit;
+  width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box;
 }
 .campo textarea {
   background: var(--painel-2); color: var(--tinta); border: 1px solid var(--linha);
   border-radius: 10px; padding: 8px 10px; font: inherit; resize: vertical;
+  width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box;
 }
-.dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.dupla { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 .bloco { margin: 14px 0; }
 .bloco h3 { margin: 0 0 8px; font-size: 12px; color: var(--cinza); text-transform: uppercase; letter-spacing: .06em; }
 .caixa { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 13px; color: var(--tinta); font-weight: 500; }
@@ -116,8 +118,8 @@ body {
 .etq-qr { background: #000; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 11px; }
 .etq-linha { background: #000; }
 .etq-ret { border: 2px solid #000; }
-.designer-info { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
-@media (max-width: 1000px) { .designer-info { grid-template-columns: 1fr; } }
+.designer-info { display: grid; grid-template-columns: 230px minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1100px) { .designer-info { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .designer-full { max-width: none; }
 .designer-topo { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; margin-bottom: 14px; }
 .designer-editor { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 14px; align-items: start; }

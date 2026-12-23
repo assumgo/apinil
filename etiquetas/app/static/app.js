@@ -458,13 +458,19 @@ function campoPadrao(tipo) {
 }
 
 let escalaAtual = 4;
+let zoomDesigner = "auto";
 
 function calcularEscala() {
+  const pxPorMm = 96 / 25.4; // tamanho real na tela
+  if (zoomDesigner !== "auto") {
+    const z = Number(zoomDesigner) || 100;
+    return Math.max(1, Math.min(20, (pxPorMm * z) / 100));
+  }
   const palco = document.querySelector(".etq-palco");
   const dispW = palco && palco.clientWidth > 0 ? palco.clientWidth - 40 : 640;
-  const dispH = Math.max(240, Math.round(window.innerHeight * 0.5));
+  const dispH = Math.max(280, Math.round(window.innerHeight * 0.6));
   const s = Math.min(dispW / (etq.largura_mm || 100), dispH / (etq.altura_mm || 50));
-  return Math.max(2, Math.min(7.5, s));
+  return Math.max(2, Math.min(10, s));
 }
 
 function rotuloCampo(c) {
@@ -515,6 +521,9 @@ async function renderDesigner() {
       '<div class="designer-topo">' +
         '<label class="campo" style="margin:0;flex:1">Etiqueta<select id="sel-etq">' +
         (opcoesEtq || '<option value="">(nenhuma)</option>') + "</select></label>" +
+        '<label class="campo" style="margin:0;width:150px">Zoom<select id="sel-zoom">' +
+        opcoes([{ v: "auto", t: "Ajustar à tela" }, { v: 100, t: "100%" }, { v: 150, t: "150%" }, { v: 200, t: "200%" }, { v: 300, t: "300%" }], zoomDesigner) +
+        "</select></label>" +
         '<div class="acoes" style="margin:0">' +
         '<button id="nova-etq" class="btn">+ Nova</button>' +
         '<button id="nova-padrao" class="btn-sec">+ Padrão</button></div>' +
@@ -526,6 +535,8 @@ async function renderDesigner() {
   document.getElementById("nova-padrao").addEventListener("click", novaEtiquetaPadrao);
   const sel = document.getElementById("sel-etq");
   if (sel) sel.addEventListener("change", (e) => { if (e.target.value) abrirEtiqueta(Number(e.target.value)); });
+  const zoom = document.getElementById("sel-zoom");
+  if (zoom) zoom.addEventListener("change", (e) => { zoomDesigner = e.target.value; desenharCanvas(); });
   if (etq) desenharDesigner();
   else if (estado.modelos.length) abrirEtiqueta(estado.modelos[0].id);
   else document.getElementById("area-designer").innerHTML = '<p class="fraco">Crie uma etiqueta com “+ Nova” ou “+ Padrão”.</p>';
@@ -589,20 +600,16 @@ function desenharDesigner() {
         '<button class="btn-sec" data-add="qr">+ QR</button>' +
         '<button class="btn-sec" data-add="linha">+ Linha</button>' +
         '<button class="btn-sec" data-add="retangulo">+ Retângulo</button></div>') +
-    '<div class="designer-editor">' +
-    '<div class="designer-canvas-col">' +
     '<div class="etq-palco"><div class="etq-canvas" id="etq-canvas"></div></div>' +
     '<p class="fraco" style="text-align:center">' + etq.largura_mm + " × " + etq.altura_mm + " mm · " + etq.dpi + " dpi" +
     ((etq.artefato_epl || etq.artefato_zpl) && etq.fidelidade ? " · exibindo a etiqueta importada" : "") + "</p>" +
-    "</div>" +
-    '<aside class="designer-campos"><h3>Campos da etiqueta</h3>' +
-    '<ul class="lista" id="lista-campos"></ul></aside></div>' +
     '<div class="acoes"><button id="salvar-etq" class="btn">Salvar</button>' +
     '<button id="gerar-zpl" class="btn-sec">Ver ZPL</button>' +
     '<button id="gerar-epl" class="btn-sec">Ver EPL</button>' +
     '<button id="regerar-previa" class="btn-sec">Atualizar prévia</button></div>' +
     '<div id="etq-codigo" class="codigo"></div>' +
     '<div class="designer-info">' +
+    '<div class="bloco"><h3>Campos da etiqueta</h3><ul class="lista" id="lista-campos"></ul></div>' +
     '<div class="bloco"><h3>Propriedades do campo</h3><div id="etq-props"></div></div>' +
     '<div class="bloco"><h3>Dados (tags)</h3><div id="etq-dados"></div></div></div>';
 
@@ -625,6 +632,7 @@ function desenharDesigner() {
   desenharDados();
   desenharCamposLista();
   gerarFundo().then(desenharCanvas);
+  setTimeout(desenharCanvas, 60); // recalcula a escala depois do layout assentar
 }
 
 /** Gera a imagem fiel da etiqueta (código importado) para usar como fundo do canvas. */
