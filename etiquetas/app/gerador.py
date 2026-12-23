@@ -205,6 +205,141 @@ def uma_etiqueta(codigo: str, linguagem: str) -> str:
     return re.sub(r"(?m)^[ \t]*P\d+[ \t]*\r?$", "P1", codigo)
 
 
+def _epl_gw_only(codigo: str):
+    """Separa uma etiqueta EPL: setup + lista de GW. Devolve None se houver comandos
+    vetoriais (A/B/X/LO) — nesse caso não giramos por raster."""
+    setup = []
+    gws = []
+    largura, altura, gap = 799, 400, 0
+    i, total = 0, len(codigo)
+    while i < total:
+        inicio = i
+        fim = codigo.find("\n", i)
+        if fim < 0:
+            fim = total
+        linha = codigo[inicio:fim]
+        i = fim + 1
+        up = linha.upper()
+        if up.startswith("GW"):
+            virg = corte = 0
+            for k in range(2, len(linha)):
+                if linha[k] == ",":
+                    virg += 1
+                    if virg == 4:
+                        corte = k
+                        break
+            if not corte:
+                return None
+            cab = linha[2:corte].split(",")
+            try:
+                x, y, w, h = (int(float(v)) for v in cab)
+            except ValueError:
+                return None
+            base = inicio + corte + 1
+            gws.append((x, y, w, h, codigo[base:base + w * h]))
+            i = base + w * h
+            if i < total and codigo[i] == "\r":
+                i += 1
+            if i < total and codigo[i] == "\n":
+                i += 1
+            continue
+        if linha[:1] == "q":
+            try:
+                largura = int(float(linha[1:].split(",")[0]))
+            except (ValueError, IndexError):
+                pass
+            setup.append("q")
+            continue
+        if linha[:1] == "Q":
+            partes = linha[1:].split(",")
+            try:
+                altura = int(float(partes[0]))
+            except (ValueError, IndexError):
+                pass
+            try:
+                gap = int(float(partes[1]))
+            except (ValueError, IndexError):
+                gap = 0
+            setup.append("Q")
+            continue
+        if up.startswith("P"):
+            continue
+        if up.startswith(("A", "B", "X", "LO")):
+            return None
+        setup.append(linha)
+    return {"setup": setup, "gws": gws, "largura": largura, "altura": altura, "gap": gap}
+
+
+def rotacionar_epl(codigo: str, graus: int) -> str:
+    """Gira a etiqueta EPL2 (só gráficos) em 90/180/270 graus."""
+    graus = int(graus or 0) % 360
+    if graus == 0:
+        return codigo
+    analise = _epl_gw_only(codigo)
+    if not analise:
+        return codigo  # tem comandos vetoriais: não gira
+    W, H = analise["largura"], analise["altura"]
+    # matriz de bits (linhas x colunas)
+    linhas = [bytearray((W + 7) // 8) for _ in range(H)]
+    for x, y, w, h, blob in analise["gws"]:
+        dados = blob.encode("latin-1")
+        for r in range(h):
+            if not (0 <= y + r < H):
+                continue
+            alvo = linhas[y + r]
+            for col in range(w * 8):
+                if x + col >= W:
+                    break
+                byte = dados[r * w + (col >> 3)] if r * w + (col >> 3) < len(dados) else 0
+                if (byte >> (7 - (col & 7))) & 1:
+                    alvo[(x + col) >> 3] |= 1 << (7 - ((x + col) & 7))
+
+    def bit(linha, col):
+        return (linhas[linha][col >> 3] >> (7 - (col & 7))) & 1
+
+    if graus == 180:
+        nova_w, nova_h = W, H
+        novo = [bytearray((nova_w + 7) // 8) for _ in range(nova_h)]
+        for y in range(H):
+            for x in range(W):
+                if bit(y, x):
+                    ny, nx = H - 1 - y, W - 1 - x
+                    novo[ny][nx >> 3] |= 1 << (7 - (nx & 7))
+    elif graus == 90:  # horário
+        nova_w, nova_h = H, W
+        novo = [bytearray((nova_w + 7) // 8) for _ in range(nova_h)]
+        for y in range(H):
+            for x in range(W):
+                if bit(y, x):
+                    ny, nx = x, H - 1 - y
+                    novo[ny][nx >> 3] |= 1 << (7 - (nx & 7))
+    else:  # 270 (anti-horário)
+        nova_w, nova_h = H, W
+        novo = [bytearray((nova_w + 7) // 8) for _ in range(nova_h)]
+        for y in range(H):
+            for x in range(W):
+                if bit(y, x):
+                    ny, nx = W - 1 - x, y
+                    novo[ny][nx >> 3] |= 1 << (7 - (nx & 7))
+
+    # remonta o EPL
+    saida = []
+    for item in analise["setup"]:
+        if item == "q":
+            saida.append(f"q{nova_w}")
+        elif item == "Q":
+            saida.append(f"Q{nova_h},{analise['gap']}")
+        else:
+            saida.append(item)
+    largura_bytes = (nova_w + 7) // 8
+    montado = bytearray()
+    for linha in novo:
+        montado.extend(linha)
+    saida.append("GW0,0," + str(largura_bytes) + "," + str(nova_h) + "," + montado.decode("latin-1"))
+    saida.append("P1")
+    return "\n".join(saida)
+
+
 def aplicar_margem(codigo: str, linguagem: str, margem_mm: float, dpi: int) -> str:
     """Aplica a margem superior (mm). Em etiquetas do BarTender (ZT) o conteúdo é
     gravado rotacionado, então descer no papel equivale a diminuir o Y."""

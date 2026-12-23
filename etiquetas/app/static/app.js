@@ -879,8 +879,11 @@ async function renderImprimir() {
       estado.impressoras.map((i) => '<option value="' + i.id + '">' + escapar(i.nome) + " (" + escapar(i.marca) + " · " + escapar(i.linguagem.toUpperCase()) + ")</option>").join("") + "</select></label></div>" +
       '<div class="dupla">' +
       '<label class="campo">Quantidade<input id="pr-qtd" type="number" min="1" value="1"></label>' +
+      '<label class="campo">Rotação<select id="pr-rot">' +
+      opcoes([{ v: 0, t: "Normal" }, { v: 90, t: "90° (girar)" }, { v: 180, t: "180°" }, { v: 270, t: "270°" }], 0) +
+      "</select></label></div>" +
       '<label class="campo">Linguagem<select id="pr-ling">' +
-      opcoes([{ v: "zpl", t: "ZPL (Zebra)" }, { v: "epl", t: "EPL2 (Elgin)" }], "zpl") + "</select></label></div>" +
+      opcoes([{ v: "zpl", t: "ZPL (Zebra)" }, { v: "epl", t: "EPL2 (Elgin)" }], "zpl") + "</select></label>" +
       '<label class="campo">Fonte de dados (opcional — imprime 1 por registro)<select id="pr-fonte"><option value="">— nenhuma (dados fixos) —</option>' +
       estado.fontes.map((f) => '<option value="' + f.id + '">' + escapar(f.nome) + "</option>").join("") + "</select></label>" +
       '<div class="acoes"><button id="pr-previa" class="btn-sec">Ver prévia</button>' +
@@ -928,7 +931,7 @@ async function previaImpressao() {
       codigo = r.codigo;
     }
     if (!codigo) { area.innerHTML = '<p class="fraco">Sem conteúdo para pré-visualizar.</p>'; return; }
-    area.innerHTML = previaHtml(codigo, ling, modelo.largura_mm, modelo.altura_mm);
+    area.innerHTML = previaHtml(codigo, ling, modelo.largura_mm, modelo.altura_mm, document.getElementById("pr-rot").value);
     alvo.textContent = codigo;
   } catch (erro) {
     area.innerHTML = '<p class="aviso">' + escapar(erro.message) + "</p>";
@@ -943,6 +946,7 @@ async function enviarImpressao() {
     impressora_id: Number(document.getElementById("pr-impressora").value),
     quantidade: Number(document.getElementById("pr-qtd").value) || 1,
     linguagem: document.getElementById("pr-ling").value,
+    rotacao: Number(document.getElementById("pr-rot").value) || 0,
     fonte_id: fid ? Number(fid) : null,
   };
   msg.textContent = "Enviando…"; msg.className = "fraco";
@@ -1177,13 +1181,27 @@ function desenharPrims(canvas, analise) {
 }
 
 /** Devolve o HTML com a prévia em tamanho real (mm) da etiqueta. */
-function previaHtml(codigo, linguagem, larguraMm, alturaMm) {
+function previaHtml(codigo, linguagem, larguraMm, alturaMm, rotacao) {
   const analise = linguagem === "epl" ? analisarEpl(codigo) : analisarZpl(codigo);
   const canvas = document.createElement("canvas");
   try { desenharPrims(canvas, analise); } catch (e) { return '<p class="aviso">Não foi possível desenhar a prévia.</p>'; }
-  const url = canvas.toDataURL("image/png");
-  const larg = larguraMm || (analise.meta.largura / (203 / 25.4));
-  const alt = alturaMm || (analise.meta.altura / (203 / 25.4));
+  let larg = larguraMm || analise.meta.largura / (203 / 25.4);
+  let alt = alturaMm || analise.meta.altura / (203 / 25.4);
+  const graus = Number(rotacao || 0) % 360;
+  let final = canvas;
+  if (graus === 90 || graus === 180 || graus === 270) {
+    const rot = document.createElement("canvas");
+    const troca = graus === 90 || graus === 270;
+    rot.width = troca ? canvas.height : canvas.width;
+    rot.height = troca ? canvas.width : canvas.height;
+    const rctx = rot.getContext("2d");
+    rctx.translate(rot.width / 2, rot.height / 2);
+    rctx.rotate((graus * Math.PI) / 180);
+    rctx.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+    final = rot;
+    if (troca) { const t = larg; larg = alt; alt = t; }
+  }
+  const url = final.toDataURL("image/png");
   return (
     '<div class="previa-real"><img src="' + url + '" style="width:' + larg + "mm;height:" + alt + 'mm" alt="Prévia da etiqueta"></div>' +
     '<p class="fraco">Tamanho real: ' + larg + " × " + alt + ' mm (1:1 na tela).</p>'
