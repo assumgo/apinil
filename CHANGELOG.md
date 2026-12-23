@@ -2,6 +2,10 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.38 - 2026-12-23
+
+- **Etiquetas — designer**: seletor de etiqueta no topo (editor usa a largura da tela), canvas até ~200% do tamanho real, lista **"Campos da etiqueta"** com **×** para excluir cada campo e propriedades/dados sem sobreposição.
+
 ## 0.9.37 - 2026-12-23
 
 - **Etiquetas — designer**: etiqueta importada exibida **fiel e limpa** no canvas (imagem real), propriedades e dados lado a lado, tamanho indicado e botão "Atualizar prévia".
