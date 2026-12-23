@@ -2,6 +2,10 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.36 - 2026-12-23
+
+- **Etiquetas — painel**: layout melhorado, com **lista selecionável** e **prévia em tamanho real** da etiqueta escolhida (atalho "Abrir no designer").
+
 ## 0.9.35 - 2026-12-23
 
 - **Etiquetas — rotação na impressão**: novo campo **"Rotação"** (Normal/90°/180°/270°) na tela Imprimir; a prévia mostra a etiqueta girada e o tamanho correto.

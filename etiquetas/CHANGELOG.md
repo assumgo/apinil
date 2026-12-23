@@ -2,6 +2,14 @@
 
 O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
 
+## 0.13.0 — 2026-12-23
+
+- **Painel do menu Etiquetas** reformulado:
+  - lista **selecionável** de etiquetas (todas, com tamanho/DPI/origem);
+  - **prévia em tamanho real** da etiqueta selecionada, direto no painel;
+  - atalho **"Abrir no designer"** na prévia;
+  - contadores, últimas impressões e atalhos mantidos.
+
 ## 0.12.4 — 2026-12-23
 
 - **Rotação na impressão**: a tela **Imprimir** ganhou o campo **"Rotação"** (Normal / 90° / 180° / 270°).

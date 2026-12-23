@@ -72,6 +72,7 @@ body {
 
 .carregando { color: var(--cinza); }
 .colunas { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
+.colunas.painel-inicio { grid-template-columns: 260px minmax(0, 1fr); }
 .cartao { background: var(--painel); border: 1px solid var(--linha); border-radius: 16px; padding: 16px 18px; }
 .cabeca { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
 .cabeca h2 { margin: 0; font-size: 17px; }
