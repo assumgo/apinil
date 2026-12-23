@@ -6,6 +6,20 @@ MM = 25.4
 
 ROTACAO_ZPL = {"0": "N", "90": "R", "180": "I", "270": "B"}
 
+# Fontes internas do EPL2 (nome, largura e altura base em dots a 203 dpi).
+FONTES_EPL = (("1", 8, 12), ("2", 10, 16), ("3", 12, 20), ("4", 14, 24), ("5", 32, 48))
+
+
+def _fonte_epl(tamanho) -> tuple[str, int]:
+    """Escolhe a fonte EPL2 e o multiplicador que mais se aproxima da altura (dots)."""
+    alvo = max(6, _int(tamanho, 30))
+    fonte = FONTES_EPL[0]
+    for candidata in FONTES_EPL:
+        if candidata[2] <= alvo:
+            fonte = candidata
+    mult = max(1, min(9, int(round(alvo / fonte[2]))))
+    return fonte[0], mult
+
 
 def _dots(mm, dpi) -> int:
     return int(round((float(mm or 0) / MM) * int(dpi or 203)))
@@ -17,6 +31,62 @@ def _texto_zpl(valor) -> str:
 
 def _texto_epl(valor) -> str:
     return str(valor or "").replace('"', "'").replace("\n", " ")
+
+
+def _qr_matriz(conteudo):
+    """Matriz de módulos do QR (ou None se a biblioteca não estiver disponível)."""
+    try:
+        import qrcode
+    except ImportError:
+        return None
+    codigo = qrcode.QRCode(border=2)
+    codigo.add_data(str(conteudo or ""))
+    codigo.make(fit=True)
+    return codigo.get_matrix()
+
+
+def _modulo_qr(campo: dict, dpi: int, modulos: int) -> int:
+    """Tamanho do módulo (dots) para o QR caber no tamanho (mm) definido no designer."""
+    alvo = _dots(campo.get("altura_mm") or campo.get("largura_mm"), dpi)
+    if alvo > 0 and modulos > 0:
+        return max(1, min(10, int(round(alvo / modulos))))
+    return max(1, min(10, _int(campo.get("tamanho"), 4)))
+
+
+def _qr_epl(x: int, y: int, campo: dict, dpi: int) -> str:
+    """QR desenhado como gráfico (GW).
+
+    O comando nativo de QR do EPL2 só existe em modelos japoneses, então o QR é
+    enviado como bitmap via GW — funciona em qualquer impressora EPL2.
+    """
+    conteudo = campo.get("conteudo")
+    matriz = _qr_matriz(conteudo)
+    if matriz is None:  # sem a biblioteca, tenta o comando nativo
+        return f'b{x},{y},Qm2s{max(1, _int(campo.get("tamanho"), 4))},"{_texto_epl(conteudo)}"'
+
+    n = len(matriz)
+    mod = _modulo_qr(campo, dpi, n)
+    dados = bytearray()
+    largura_bytes = 0
+    for linha in matriz:
+        bits: list[int] = []
+        for valor in linha:
+            bits.extend([1 if valor else 0] * mod)
+        while len(bits) % 8:
+            bits.append(0)
+        largura_bytes = len(bits) // 8
+        linha_bytes = bytearray()
+        for i in range(0, len(bits), 8):
+            byte = 0
+            for bit in bits[i:i + 8]:
+                byte = (byte << 1) | bit
+            linha_bytes.append(byte)
+        for _ in range(mod):
+            dados.extend(linha_bytes)
+    altura = n * mod
+    # Bytes 0-255 como caracteres latin-1: o envio usa latin-1 para preservá-los.
+    binario = "".join(chr(b) for b in dados)
+    return f"GW{x},{y},{largura_bytes},{altura},{binario}"
 
 
 def _int(valor, padrao=0) -> int:
@@ -70,7 +140,8 @@ def para_zpl(modelo: dict, campos: list[dict]) -> str:
             else:
                 linhas.append(f"^FO{x},{y}^BY2^BCN,{altura},Y,N,N^FD{dados}^FS")
         elif tipo == "qr":
-            mag = max(1, _int(c.get("tamanho"), 4))
+            matriz = _qr_matriz(c.get("conteudo"))
+            mag = _modulo_qr(c, dpi, len(matriz)) if matriz else max(1, _int(c.get("tamanho"), 4))
             linhas.append(f"^FO{x},{y}^BQN,2,{mag}^FDQA,{_texto_zpl(c.get('conteudo'))}^FS")
         elif tipo in ("linha", "retangulo"):
             largura = max(1, _dots(c.get("largura_mm"), dpi))
@@ -83,10 +154,11 @@ def para_zpl(modelo: dict, campos: list[dict]) -> str:
 
 def para_epl(modelo: dict, campos: list[dict]) -> str:
     dpi = _int(modelo.get("dpi"), 203)
+    gap = _dots(modelo.get("gap_mm", 3) or 0, dpi)
     linhas = [
         "N",
         f"q{_dots(modelo.get('largura_mm'), dpi)}",
-        f"Q{_dots(modelo.get('altura_mm'), dpi)},0",
+        f"Q{_dots(modelo.get('altura_mm'), dpi)},{gap}",
         "S2",
         "D7",
     ]
@@ -95,9 +167,9 @@ def para_epl(modelo: dict, campos: list[dict]) -> str:
         y = _dots(c.get("y_mm"), dpi)
         tipo = c.get("tipo")
         if tipo == "texto":
-            altura = max(6, _int(c.get("tamanho"), 30))
-            largura = max(1, int(altura * 0.6))
-            linhas.append(f'A{x},{y},0,1,{largura},{altura},N,"{_texto_epl(c.get("conteudo"))}"')
+            fonte_epl, mult = _fonte_epl(c.get("tamanho"))
+            rot = max(0, min(3, _int(c.get("rotacao"), 0) // 90))
+            linhas.append(f'A{x},{y},{rot},{fonte_epl},{mult},{mult},N,"{_texto_epl(c.get("conteudo"))}"')
         elif tipo == "barcode":
             altura = max(10, _int(c.get("tamanho"), 80))
             sub = (c.get("subtipo") or "code128").lower()
@@ -109,8 +181,7 @@ def para_epl(modelo: dict, campos: list[dict]) -> str:
             else:
                 linhas.append(f'B{x},{y},0,1,2,4,{altura},N,"{dados}"')
         elif tipo == "qr":
-            mag = max(1, _int(c.get("tamanho"), 4))
-            linhas.append(f'b{x},{y},Q,m{mag},s7,"{_texto_epl(c.get("conteudo"))}"')
+            linhas.append(_qr_epl(x, y, c, dpi))
         elif tipo == "linha":
             largura = max(1, _dots(c.get("largura_mm"), dpi))
             espessura = max(1, _int(c.get("tamanho"), 2))

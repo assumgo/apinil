@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS etq_impressora (
     dpi integer NOT NULL DEFAULT 203,
     largura_mm numeric(6, 2) NOT NULL DEFAULT 100,
     altura_mm numeric(6, 2) NOT NULL DEFAULT 50,
+    gap_mm numeric(6, 2) NOT NULL DEFAULT 3,
     ativo boolean NOT NULL DEFAULT true,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
@@ -129,6 +130,9 @@ ALTER TABLE etq_campo ADD COLUMN IF NOT EXISTS subtipo text NOT NULL DEFAULT '';
 -- Arquivo de origem (nome original do .btw/.lbl/ZPL/EPL) e pré-visualização (imagem)
 ALTER TABLE etq_modelo ADD COLUMN IF NOT EXISTS arquivo_nome text NOT NULL DEFAULT '';
 ALTER TABLE etq_modelo ADD COLUMN IF NOT EXISTS preview bytea;
+
+-- Gap (intervalo) entre etiquetas, em mm, usado no comando Q do EPL2
+ALTER TABLE etq_impressora ADD COLUMN IF NOT EXISTS gap_mm numeric(6, 2) NOT NULL DEFAULT 3;
 
 -- Fila de conversão de etiquetas importadas (agente Windows/BarTender)
 CREATE TABLE IF NOT EXISTS etq_conversao (
