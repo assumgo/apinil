@@ -28,7 +28,7 @@ class ImprimirIn(BaseModel):
 
 def _carregar_modelo(conn, modelo_id: int):
     row = conn.execute(
-        "SELECT largura_mm, altura_mm, dpi, artefato_zpl, artefato_epl FROM etq_modelo WHERE id = %s",
+        "SELECT largura_mm, altura_mm, dpi, artefato_zpl, artefato_epl, fidelidade FROM etq_modelo WHERE id = %s",
         (modelo_id,),
     ).fetchone()
     if not row:
@@ -45,7 +45,7 @@ def _carregar_modelo(conn, modelo_id: int):
          "conteudo": c[9], "tag": c[10], "subtipo": c[11]}
         for c in campos_rows
     ]
-    return modelo, campos, row[3], row[4]
+    return modelo, campos, row[3], row[4], bool(row[5])
 
 
 def _carregar_impressora(conn, impressora_id: int):
@@ -83,7 +83,7 @@ def imprimir(dados: ImprimirIn, user: dict = Depends(exigir_imprimir)) -> dict:
     if dados.quantidade < 1 or dados.quantidade > 1000:
         raise HTTPException(status_code=400, detail="Quantidade deve ser entre 1 e 1000.")
     with db.connect() as conn:
-        modelo, campos, artefato_zpl, artefato_epl = _carregar_modelo(conn, dados.modelo_id)
+        modelo, campos, artefato_zpl, artefato_epl, fidelidade = _carregar_modelo(conn, dados.modelo_id)
         impressora = _carregar_impressora(conn, dados.impressora_id)
     modelo["gap_mm"] = impressora["gap_mm"]
 
@@ -104,19 +104,21 @@ def imprimir(dados: ImprimirIn, user: dict = Depends(exigir_imprimir)) -> dict:
         registros = [{str(k): "" if v is None else str(v) for k, v in dados.valores.items()}]
 
     artefato = artefato_epl if linguagem == "epl" else artefato_zpl
-    blocos = []
+    blocos: list[bytes] = []
     for reg in registros:
-        if campos:
+        if fidelidade and artefato:
+            # Código importado como veio (fidelidade total, ex.: etiqueta do BarTender).
+            base = gerador.artefato_bytes(artefato)
+        elif campos:
             resolvidos = gerador.aplicar_valores(campos, reg)
-            codigo = gerador.para_codigo(modelo, resolvidos, linguagem)
+            base = _payload_bytes(gerador.para_codigo(modelo, resolvidos, linguagem))
         elif artefato:
-            codigo = artefato
+            base = gerador.artefato_bytes(artefato)
         else:
             raise HTTPException(status_code=400, detail="A etiqueta não tem campos nem código para imprimir.")
-        blocos.append((codigo + "\n") * dados.quantidade)
-    payload = "".join(blocos)
+        blocos.append((base + b"\n") * dados.quantidade)
+    payload_bytes = b"".join(blocos)
     total = dados.quantidade * len(registros)
-    payload_bytes = _payload_bytes(payload)
 
     if impressora["conexao"] == "rede":
         try:

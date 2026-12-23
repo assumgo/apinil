@@ -134,6 +134,9 @@ ALTER TABLE etq_modelo ADD COLUMN IF NOT EXISTS preview bytea;
 -- Gap (intervalo) entre etiquetas, em mm, usado no comando Q do EPL2
 ALTER TABLE etq_impressora ADD COLUMN IF NOT EXISTS gap_mm numeric(6, 2) NOT NULL DEFAULT 3;
 
+-- Imprimir o código importado como veio (fidelidade total, sem regerar dos campos)
+ALTER TABLE etq_modelo ADD COLUMN IF NOT EXISTS fidelidade boolean NOT NULL DEFAULT false;
+
 -- Fila de conversão de etiquetas importadas (agente Windows/BarTender)
 CREATE TABLE IF NOT EXISTS etq_conversao (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

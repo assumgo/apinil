@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+
 MM = 25.4
 
 ROTACAO_ZPL = {"0": "N", "90": "R", "180": "I", "270": "B"}
@@ -110,6 +112,25 @@ def aplicar_valores(campos: list[dict], valores: dict) -> list[dict]:
 
 def para_codigo(modelo: dict, campos: list[dict], linguagem: str) -> str:
     return para_epl(modelo, campos) if linguagem == "epl" else para_zpl(modelo, campos)
+
+
+# Código de impressora importado (pode conter bytes NUL nos gráficos), guardado
+# em base64 para caber numa coluna de texto do PostgreSQL.
+
+def codificar_artefato(texto: str) -> str:
+    return "b64:" + base64.b64encode(texto.encode("latin-1", "replace")).decode("ascii")
+
+
+def artefato_bytes(guardado: str) -> bytes:
+    if not guardado:
+        return b""
+    if guardado.startswith("b64:"):
+        return base64.b64decode(guardado[4:])
+    return guardado.encode("latin-1", "replace")
+
+
+def decodificar_artefato(guardado: str) -> str:
+    return artefato_bytes(guardado).decode("latin-1", "replace")
 
 
 def para_zpl(modelo: dict, campos: list[dict]) -> str:
