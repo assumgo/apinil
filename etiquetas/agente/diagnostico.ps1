@@ -1,4 +1,4 @@
-<#
+﻿<#
   Diagnóstico do agente local do módulo Etiquetas (Windows).
 
   Confere, sem imprimir nada: configuração, alcance do servidor, token,

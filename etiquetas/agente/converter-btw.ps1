@@ -1,4 +1,4 @@
-<#
+﻿<#
   Conversor assistido de etiquetas BarTender (.btw / .lbl) para código de
   impressora (EPL/ZPL).
 
