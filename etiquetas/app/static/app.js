@@ -76,18 +76,60 @@ function renderRota() {
 
 /* ===================== Início ===================== */
 
+let inicioSel = null;
+
+async function codigoParaPrevia(modelo) {
+  if (modelo.fidelidade && (modelo.artefato_epl || modelo.artefato_zpl)) {
+    return modelo.artefato_epl
+      ? { codigo: modelo.artefato_epl, linguagem: "epl" }
+      : { codigo: modelo.artefato_zpl, linguagem: "zpl" };
+  }
+  try {
+    const r = await api("/modelos/" + modelo.id + "/gerar?linguagem=epl", { method: "POST" });
+    return { codigo: r.codigo, linguagem: "epl" };
+  } catch (e) {
+    const r = await api("/modelos/" + modelo.id + "/gerar?linguagem=zpl", { method: "POST" });
+    return { codigo: r.codigo, linguagem: "zpl" };
+  }
+}
+
+async function mostrarPreviaInicio(id) {
+  const alvo = document.getElementById("inicio-previa");
+  if (!alvo) return;
+  alvo.innerHTML = '<p class="carregando">Gerando prévia…</p>';
+  try {
+    const modelo = await api("/modelos/" + id);
+    const { codigo, linguagem } = await codigoParaPrevia(modelo);
+    alvo.innerHTML =
+      '<div class="cabeca"><h2>' + escapar(modelo.nome) + '</h2>' +
+      '<a class="fraco" href="#/designer" data-abrir="' + modelo.id + '">Abrir no designer</a></div>' +
+      previaHtml(codigo, linguagem, modelo.largura_mm, modelo.altura_mm, 0);
+    const abrir = alvo.querySelector("[data-abrir]");
+    if (abrir) abrir.addEventListener("click", () => setTimeout(() => abrirEtiqueta(modelo.id), 60));
+  } catch (erro) {
+    alvo.innerHTML = '<p class="aviso">' + escapar(erro.message) + "</p>";
+  }
+}
+
 async function renderInicio() {
   painel('<p class="carregando">Carregando…</p>');
-  let dados;
-  try { dados = await api("/painel"); }
-  catch (e) { painel('<h2>Etiquetas</h2><p class="aviso">' + escapar(e.message) + "</p>"); return; }
+  let dados, listaModelos;
+  try {
+    [dados, listaModelos] = await Promise.all([api("/painel"), api("/modelos")]);
+  } catch (e) {
+    painel('<h2>Etiquetas</h2><p class="aviso">' + escapar(e.message) + "</p>");
+    return;
+  }
   const c = dados.contadores;
+  const modelos = listaModelos.modelos || [];
+  if (!inicioSel && modelos.length) inicioSel = modelos[0].id;
   const card = (rotulo, valor, sub) =>
     '<article class="metric"><span class="metric-rotulo">' + rotulo + "</span><strong>" + valor +
     '</strong><span class="fraco">' + sub + "</span></article>";
-  const recentes = dados.recentes.length
-    ? dados.recentes.map((m) =>
-        '<li class="item" data-mod="' + m.id + '"><strong>' + escapar(m.nome) + "</strong>" +
+  const lista = modelos.length
+    ? modelos.map((m) =>
+        '<li class="item' + (m.id === inicioSel ? " ativo" : "") + '" data-mod="' + m.id + '">' +
+        "<strong>" + escapar(m.nome) + "</strong>" +
         '<span class="fraco">' + m.largura_mm + "×" + m.altura_mm + " mm · " + m.dpi + " dpi · " + escapar(m.origem) + "</span></li>").join("")
     : '<li class="fraco">Nenhuma etiqueta ainda.</li>';
   const ultimas = dados.ultimas_impressoes.length
@@ -108,15 +150,23 @@ async function renderInicio() {
       card("Impressões hoje", c.impressoes_hoje, "de " + c.impressoes + " no total") +
     "</section>" +
     (c.conversoes_pendentes ? '<p class="aviso" style="margin-top:12px">' + c.conversoes_pendentes + " conversão(ões) aguardando o agente local.</p>" : "") +
-    '<div class="colunas" style="margin-top:16px">' +
-      '<section class="cartao"><div class="cabeca"><h2>Etiquetas recentes</h2><a class="fraco" href="#/designer">Ver todas</a></div>' +
-        '<ul class="lista">' + recentes + "</ul></section>" +
-      '<section class="cartao"><div class="cabeca"><h2>Últimas impressões</h2><a class="fraco" href="#/imprimir">Histórico</a></div>' +
-        ultimas + "</section>" +
-    "</div>"
+    '<div class="colunas painel-inicio" style="margin-top:16px">' +
+      '<section class="cartao"><div class="cabeca"><h2>Etiquetas</h2><a class="fraco" href="#/designer">Designer</a></div>' +
+        '<ul class="lista" id="inicio-lista">' + lista + "</ul></section>" +
+      '<section class="cartao" id="inicio-previa"></section>' +
+    "</div>" +
+    '<section class="cartao" style="margin-top:16px"><div class="cabeca"><h2>Últimas impressões</h2>' +
+      '<a class="fraco" href="#/imprimir">Histórico</a></div>' + ultimas + "</section>"
   );
-  document.querySelectorAll("#painel .item[data-mod]").forEach((el) =>
-    el.addEventListener("click", () => { location.hash = "#/designer"; setTimeout(() => abrirEtiqueta(Number(el.dataset.mod)), 60); }));
+  document.querySelectorAll("#inicio-lista .item[data-mod]").forEach((el) =>
+    el.addEventListener("click", () => {
+      inicioSel = Number(el.dataset.mod);
+      document.querySelectorAll("#inicio-lista .item").forEach((i) => i.classList.remove("ativo"));
+      el.classList.add("ativo");
+      mostrarPreviaInicio(inicioSel);
+    }));
+  if (inicioSel) mostrarPreviaInicio(inicioSel);
+  else document.getElementById("inicio-previa").innerHTML = '<p class="fraco">Cadastre uma etiqueta para ver a prévia.</p>';
 }
 
 /* ===================== Grupos e permissões ===================== */
