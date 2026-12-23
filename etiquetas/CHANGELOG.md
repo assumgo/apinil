@@ -2,6 +2,14 @@
 
 O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
 
+## 0.13.2 — 2026-12-23
+
+- **Designer — usabilidade**:
+  - a **lista de etiquetas** virou um **seletor no topo** (a área de edição ganhou a largura da tela);
+  - o **canvas** cresce conforme a tela (até ~200% do tamanho real);
+  - nova lista **"Campos da etiqueta"** ao lado do canvas, com **×** para **excluir** cada campo (linha, retângulo, texto…) — além do botão **"Remover campo"** nas propriedades;
+  - **"Propriedades do campo"** e **"Dados (tags)"** reorganizados, sem sobreposição.
+
 ## 0.13.1 — 2026-12-23
 
 - **Designer reformulado**:

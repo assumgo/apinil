@@ -457,31 +457,78 @@ function campoPadrao(tipo) {
   return base;
 }
 
-function dotsParaPx(dots) { return (Number(dots) || 0) / ((etq && etq.dpi) || 203) * 25.4 * ESCALA; }
+let escalaAtual = 4;
+
+function calcularEscala() {
+  const palco = document.querySelector(".etq-palco");
+  const dispW = palco && palco.clientWidth > 0 ? palco.clientWidth - 40 : 640;
+  const dispH = Math.max(240, Math.round(window.innerHeight * 0.5));
+  const s = Math.min(dispW / (etq.largura_mm || 100), dispH / (etq.altura_mm || 50));
+  return Math.max(2, Math.min(7.5, s));
+}
+
+function rotuloCampo(c) {
+  const nomes = { texto: "Texto", barcode: "Código de barras", qr: "QR", linha: "Linha", retangulo: "Retângulo", imagem: "Imagem" };
+  return nomes[c.tipo] || c.tipo;
+}
+
+function desenharCamposLista() {
+  const alvo = document.getElementById("lista-campos");
+  if (!alvo || !etq) return;
+  if (!etq.campos.length) {
+    alvo.innerHTML = '<li class="fraco">Nenhum campo. Use os botões “+ Texto”, “+ Linha”…</li>';
+    return;
+  }
+  alvo.innerHTML = etq.campos.map((c, idx) =>
+    '<li class="campo-item' + (idx === etq.selecionado ? " ativo" : "") + '" data-campo="' + idx + '">' +
+    "<span><strong>" + rotuloCampo(c) + "</strong> " +
+    '<span class="fraco">' + (c.tag ? "{{" + escapar(c.tag) + "}}" : escapar((c.conteudo || "").slice(0, 20) || "—")) + "</span></span>" +
+    '<button class="btn-perigo btn-mini" data-excluir="' + idx + '" title="Excluir este campo">×</button></li>').join("");
+  alvo.querySelectorAll(".campo-item").forEach((el) =>
+    el.addEventListener("click", (ev) => {
+      if (ev.target.hasAttribute("data-excluir")) return;
+      etq.selecionado = Number(el.dataset.campo);
+      desenharCanvas(); desenharProps(); desenharCamposLista();
+    }));
+  alvo.querySelectorAll("[data-excluir]").forEach((b) =>
+    b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const idx = Number(b.dataset.excluir);
+      if (!confirm("Excluir este campo da etiqueta?")) return;
+      etq.campos.splice(idx, 1);
+      etq.selecionado = -1;
+      desenharCanvas(); desenharProps(); desenharCamposLista();
+    }));
+}
+
+function dotsParaPx(dots) { return (Number(dots) || 0) / ((etq && etq.dpi) || 203) * 25.4 * escalaAtual; }
 
 async function renderDesigner() {
   painel('<p class="carregando">Carregando…</p>');
   let dados;
   try { dados = await api("/modelos"); } catch (e) { painel('<h2>Designer</h2><p class="aviso">' + escapar(e.message) + "</p>"); return; }
   estado.modelos = dados.modelos || [];
-  const lista = estado.modelos.length
-    ? estado.modelos.map((m) =>
-        '<li class="item' + (etq && etq.id === m.id ? " ativo" : "") + '" data-mod="' + m.id + '">' +
-        "<strong>" + escapar(m.nome) + "</strong><span class=\"fraco\">" + m.largura_mm + "×" + m.altura_mm + " mm · " + m.dpi + " dpi</span></li>").join("")
-    : '<li class="fraco">Nenhuma etiqueta ainda.</li>';
+  const opcoesEtq = estado.modelos.map((m) =>
+    '<option value="' + m.id + '"' + (etq && etq.id === m.id ? " selected" : "") + ">" + escapar(m.nome) + "</option>").join("");
   painel(
-    '<div class="colunas"><section class="cartao">' +
-      '<div class="cabeca"><h2>Etiquetas</h2><button id="nova-etq" class="btn">+ Nova</button>' +
-      '<button id="nova-padrao" class="btn-sec">+ Padrão</button></div>' +
-      '<ul class="lista" id="lista-mod">' + lista + "</ul></section>" +
-      '<section class="cartao" id="area-designer"></section></div>'
+    '<section class="cartao designer-full">' +
+      '<div class="designer-topo">' +
+        '<label class="campo" style="margin:0;flex:1">Etiqueta<select id="sel-etq">' +
+        (opcoesEtq || '<option value="">(nenhuma)</option>') + "</select></label>" +
+        '<div class="acoes" style="margin:0">' +
+        '<button id="nova-etq" class="btn">+ Nova</button>' +
+        '<button id="nova-padrao" class="btn-sec">+ Padrão</button></div>' +
+      "</div>" +
+      '<div id="area-designer"></div>' +
+    "</section>"
   );
   document.getElementById("nova-etq").addEventListener("click", novaEtiqueta);
   document.getElementById("nova-padrao").addEventListener("click", novaEtiquetaPadrao);
-  document.querySelectorAll("#lista-mod .item[data-mod]").forEach((el) =>
-    el.addEventListener("click", () => abrirEtiqueta(Number(el.dataset.mod))));
+  const sel = document.getElementById("sel-etq");
+  if (sel) sel.addEventListener("change", (e) => { if (e.target.value) abrirEtiqueta(Number(e.target.value)); });
   if (etq) desenharDesigner();
-  else document.getElementById("area-designer").innerHTML = '<p class="fraco">Selecione ou crie uma etiqueta.</p>';
+  else if (estado.modelos.length) abrirEtiqueta(estado.modelos[0].id);
+  else document.getElementById("area-designer").innerHTML = '<p class="fraco">Crie uma etiqueta com “+ Nova” ou “+ Padrão”.</p>';
 }
 
 async function novaEtiqueta() {
@@ -511,15 +558,18 @@ async function abrirEtiqueta(id) {
     const m = await api("/modelos/" + id);
     m.selecionado = m.campos.length ? 0 : -1;
     etq = m;
-    renderDesigner();
+    if (!document.getElementById("area-designer")) { renderDesigner(); return; }
+    const sel = document.getElementById("sel-etq");
+    if (sel) sel.value = String(id);
+    desenharDesigner();
   } catch (erro) { alert(erro.message); }
 }
 
 function desenharDesigner() {
   const area = document.getElementById("area-designer");
   if (!area || !etq) return;
-  const larguraPx = Math.round(etq.largura_mm * ESCALA);
-  const alturaPx = Math.round(etq.altura_mm * ESCALA);
+  const larguraPx = Math.round(etq.largura_mm * escalaAtual);
+  const alturaPx = Math.round(etq.altura_mm * escalaAtual);
   area.innerHTML =
     '<div class="cabeca"><h2>' + escapar(etq.nome) + "</h2>" +
     (etq.origem === "importado" ? '<span class="fraco">importada' + (etq.arquivo_nome ? " de " + escapar(etq.arquivo_nome) : "") + "</span>" : "") +
@@ -539,9 +589,14 @@ function desenharDesigner() {
         '<button class="btn-sec" data-add="qr">+ QR</button>' +
         '<button class="btn-sec" data-add="linha">+ Linha</button>' +
         '<button class="btn-sec" data-add="retangulo">+ Retângulo</button></div>') +
+    '<div class="designer-editor">' +
+    '<div class="designer-canvas-col">' +
     '<div class="etq-palco"><div class="etq-canvas" id="etq-canvas"></div></div>' +
     '<p class="fraco" style="text-align:center">' + etq.largura_mm + " × " + etq.altura_mm + " mm · " + etq.dpi + " dpi" +
     ((etq.artefato_epl || etq.artefato_zpl) && etq.fidelidade ? " · exibindo a etiqueta importada" : "") + "</p>" +
+    "</div>" +
+    '<aside class="designer-campos"><h3>Campos da etiqueta</h3>' +
+    '<ul class="lista" id="lista-campos"></ul></aside></div>' +
     '<div class="acoes"><button id="salvar-etq" class="btn">Salvar</button>' +
     '<button id="gerar-zpl" class="btn-sec">Ver ZPL</button>' +
     '<button id="gerar-epl" class="btn-sec">Ver EPL</button>' +
@@ -568,6 +623,7 @@ function desenharDesigner() {
   desenharCanvas();
   desenharProps();
   desenharDados();
+  desenharCamposLista();
   gerarFundo().then(desenharCanvas);
 }
 
@@ -587,8 +643,8 @@ async function gerarFundo() {
 function desenharCanvas() {
   const canvas = document.getElementById("etq-canvas");
   if (!canvas) return;
-  canvas.style.width = Math.round(etq.largura_mm * ESCALA) + "px";
-  canvas.style.height = Math.round(etq.altura_mm * ESCALA) + "px";
+  canvas.style.width = Math.round(etq.largura_mm * escalaAtual) + "px";
+  canvas.style.height = Math.round(etq.altura_mm * escalaAtual) + "px";
   canvas.innerHTML = "";
   if (etq._fundo) {
     const fundo = document.createElement("img");
@@ -601,26 +657,26 @@ function desenharCanvas() {
     const el = document.createElement("div");
     el.className = "etq-campo" + (idx === etq.selecionado ? " sel" : "");
     el.dataset.idx = idx;
-    el.style.left = (c.x_mm * ESCALA) + "px";
-    el.style.top = (c.y_mm * ESCALA) + "px";
-    el.style.width = Math.max(12, c.largura_mm * ESCALA) + "px";
+    el.style.left = (c.x_mm * escalaAtual) + "px";
+    el.style.top = (c.y_mm * escalaAtual) + "px";
+    el.style.width = Math.max(12, c.largura_mm * escalaAtual) + "px";
     if (c.tipo === "texto") {
       el.style.height = "auto";
       el.style.fontSize = Math.max(7, dotsParaPx(c.tamanho)) + "px";
       el.textContent = c.tag ? "{{" + c.tag + "}}" : (c.conteudo || "(texto)");
     } else if (c.tipo === "barcode") {
-      el.style.height = Math.max(14, c.altura_mm * ESCALA) + "px";
+      el.style.height = Math.max(14, c.altura_mm * escalaAtual) + "px";
       el.classList.add("etq-barcode");
       el.textContent = (c.subtipo || "code128") + ": " + (c.tag ? "{{" + c.tag + "}}" : (c.conteudo || ""));
     } else if (c.tipo === "qr") {
-      el.style.height = Math.max(14, c.altura_mm * ESCALA) + "px";
+      el.style.height = Math.max(14, c.altura_mm * escalaAtual) + "px";
       el.classList.add("etq-qr");
       el.textContent = c.tag ? "{{" + c.tag + "}}" : "QR";
     } else if (c.tipo === "linha") {
       el.style.height = Math.max(2, c.tamanho) + "px";
       el.classList.add("etq-linha");
     } else if (c.tipo === "retangulo") {
-      el.style.height = Math.max(8, c.altura_mm * ESCALA) + "px";
+      el.style.height = Math.max(8, c.altura_mm * escalaAtual) + "px";
       el.classList.add("etq-ret");
     }
     el.addEventListener("mousedown", (ev) => iniciarArrasto(ev, idx));
@@ -641,10 +697,10 @@ function iniciarArrasto(ev, idx) {
   arrastando = idx;
   const mover = (e) => {
     const campo = etq.campos[arrastando];
-    campo.x_mm = Math.max(0, Math.round((inicio.mx + (e.clientX - inicio.x) / ESCALA) * 10) / 10);
-    campo.y_mm = Math.max(0, Math.round((inicio.my + (e.clientY - inicio.y) / ESCALA) * 10) / 10);
+    campo.x_mm = Math.max(0, Math.round((inicio.mx + (e.clientX - inicio.x) / escalaAtual) * 10) / 10);
+    campo.y_mm = Math.max(0, Math.round((inicio.my + (e.clientY - inicio.y) / escalaAtual) * 10) / 10);
     const el = canvas.querySelector('[data-idx="' + arrastando + '"]');
-    if (el) { el.style.left = (campo.x_mm * ESCALA) + "px"; el.style.top = (campo.y_mm * ESCALA) + "px"; }
+    if (el) { el.style.left = (campo.x_mm * escalaAtual) + "px"; el.style.top = (campo.y_mm * escalaAtual) + "px"; }
   };
   const soltar = () => { document.removeEventListener("mousemove", mover); document.removeEventListener("mouseup", soltar); arrastando = null; desenharProps(); };
   document.addEventListener("mousemove", mover);
