@@ -2,6 +2,11 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.34 - 2026-12-23
+
+- **Etiquetas**: cada envio agora imprime **uma** etiqueta. O BarTender gravava a quantidade na própria etiqueta (ex.: `P30`), e o sistema multiplicava a impressão — agora `Pn` é normalizado para `P1`.
+- Relatado ainda em aberto: (1) impressão diferente da prévia e (3) etiqueta que precisa ser impressa na horizontal (opção de rotação na impressão).
+
 ## 0.9.33 - 2026-12-23
 
 - **Etiquetas**: novo campo **"Margem superior (mm)"** no cadastro da impressora — desloca o conteúdo ao imprimir, para etiquetas cujo desenho chega muito perto da borda (título cortado). Use o mínimo necessário (1–2 mm).
