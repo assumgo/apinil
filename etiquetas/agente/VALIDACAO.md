@@ -170,8 +170,51 @@ saída, impressoras locais e trabalhos pendentes. Corrija o que aparecer com ✖
 | Impressão USB **erro: não abriu a impressora** | `nome_local` diferente do Windows | copie o nome exato de *Impressoras e scanners* |
 | Nada imprime, mas status **ok** | porta/driver da impressora local | teste imprimir uma página de teste no Windows |
 
-## 11. Checklist final
+## 11. Converter etiquetas `.btw` (BarTender)
 
+O BarTender **UltraLite não aceita automação** (linha de comando e API são das
+edições Automation/Enterprise). Por isso a conversão das `.btw` é **assistida**:
+o script `converter-btw.ps1` abre cada etiqueta no BarTender e espera você
+pressionar **Ctrl+P** e **Enter**. A impressão vai para uma impressora cujo
+**porto é um arquivo**, e o script salva o código gerado.
+
+**Preparo (uma vez):** impressora `ETQ-Arquivo` com o driver da Elgin/Zebra e
+**porta local** apontando para `C:\apinil-etiquetas\atual.prn`:
+
+```powershell
+New-Item -ItemType Directory -Path "C:\apinil-etiquetas" -Force
+Add-PrinterPort -Name "C:\apinil-etiquetas\atual.prn"
+Add-Printer -Name "ETQ-Arquivo" -DriverName "ELGIN L42PRO FULL" -PortName "C:\apinil-etiquetas\atual.prn"
+```
+
+**Converter:**
+
+```powershell
+# uma etiqueta
+pwsh -File agente\converter-btw.ps1 -Arquivo "C:\EtiquetasBTW\Acido Latico.btw"
+
+# uma pasta inteira (uma por vez, você confirma cada uma)
+pwsh -File agente\converter-btw.ps1 -Pasta "C:\EtiquetasBTW" -Saida "C:\apinil-etiquetas\convertidas"
+```
+
+Os arquivos saem em `C:\apinil-etiquetas\convertidas\<nome>.epl`. Depois é só
+importar no sistema em **Importar → Enviar arquivo**.
+
+> Para **Zebra**, use `-Extensao zpl` e uma impressora de saída com driver Zebra.
+
+### Modo do dia a dia (recomendado)
+
+Deixe o **coletor** rodando e imprima as etiquetas conforme a necessidade — ele
+salva cada uma automaticamente, com o nome da etiqueta:
+
+```powershell
+pwsh -File agente\coletor-btw.ps1
+```
+
+Aí é só: abrir a `.btw`, **Ctrl+P → ETQ-Arquivo → Enter**. O arquivo aparece em
+`C:\apinil-etiquetas\convertidas\<nome>.epl`, pronto para importar.
+
+## 12. Checklist final
 - [ ] Impressora de saída em arquivo criada com o driver correto.
 - [ ] Linha de comando do BarTender gera ZPL/EPL.
 - [ ] `ETQ_AGENT_TOKEN` no servidor e no `agente.config.json`.

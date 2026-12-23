@@ -83,6 +83,15 @@ pwsh -File agente\etiquetas-agente.ps1
   ```powershell
   pwsh -File agente\diagnostico.ps1
   ```
+- **Converter `.btw`** (assistido, já que o UltraLite não aceita automação):
+  ```powershell
+  # modo do dia a dia: deixa o coletor rodando e vai imprimindo
+  pwsh -File agente\coletor-btw.ps1
+  # ou em lote, abrindo cada etiqueta
+  pwsh -File agente\converter-btw.ps1 -Pasta "C:\EtiquetasBTW"
+  ```
+  Abre cada etiqueta no BarTender; você pressiona Ctrl+P e Enter e o código EPL/ZPL
+  é salvo em `C:\apinil-etiquetas\convertidas` para importar no sistema.
 
 ## Fases do projeto
 0. **Fundação**: estrutura, Docker, versionamento e sessão compartilhada.
