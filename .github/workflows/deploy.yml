@@ -91,10 +91,31 @@ jobs:
             exit 1
           fi
           if docker info >/dev/null 2>&1; then
+            DOCKER="docker"
+          else
+            # O usuário do deploy pode não estar no grupo docker; usa sudo.
+            DOCKER="sudo -n docker"
+          fi
+
+          # Garante um token do agente local no .env (que não é versionado).
+          ENV_FILE="$APP_DIR/.env"
+          if [ -f "$ENV_FILE" ] && ! grep -q '^ETQ_AGENT_TOKEN=' "$ENV_FILE"; then
+            TOKEN="$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 40)"
+            if [ -w "$ENV_FILE" ]; then
+              printf '\nETQ_AGENT_TOKEN=%s\n' "$TOKEN" >> "$ENV_FILE"
+            else
+              printf '\nETQ_AGENT_TOKEN=%s\n' "$TOKEN" | sudo -n tee -a "$ENV_FILE" >/dev/null
+            fi
+            echo "ETQ_AGENT_TOKEN gerado no .env do servidor."
+            echo "Guarde para o agente local -> ETQ_AGENT_TOKEN=$TOKEN"
+          else
+            echo "ETQ_AGENT_TOKEN já está definido no .env."
+          fi
+
+          if [ "$DOCKER" = "docker" ]; then
             WEB_PORT="$WEB_PORT" docker compose up -d --build
             docker compose ps
           else
-            # O usuário do deploy pode não estar no grupo docker; usa sudo.
             sudo -n env WEB_PORT="$WEB_PORT" docker compose up -d --build
             sudo -n docker compose ps
           fi
