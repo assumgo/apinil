@@ -2,6 +2,13 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.27 - 2026-12-23
+
+- **Módulo Etiquetas**: **guia do usuário** para treinamento (`etiquetas/GUIA-USUARIO.md`) —
+  passo a passo de cada tela, perguntas frequentes e roteiro de aula de 30 minutos.
+- Documentação da **conversão assistida de `.btw`** (BarTender UltraLite) e do importador
+  com fidelidade total.
+
 ## 0.9.26 - 2026-12-23
 
 - **Módulo Etiquetas — importação de `.btw` com fidelidade total** (validado na Elgin):
