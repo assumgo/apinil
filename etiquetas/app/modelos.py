@@ -39,6 +39,7 @@ class ModeloIn(BaseModel):
     largura_mm: float = 100
     altura_mm: float = 50
     dpi: int = 203
+    fidelidade: bool = False
     campos: list[CampoIn] = []
 
 
@@ -77,8 +78,9 @@ def _modelo_para_dict(row, campos) -> dict:
         "largura_mm": float(row[3]), "altura_mm": float(row[4]), "dpi": row[5],
         "origem": row[6],
         "arquivo_nome": row[7] if len(row) > 7 else "",
-        "artefato_zpl": row[8] if len(row) > 8 else "",
-        "artefato_epl": row[9] if len(row) > 9 else "",
+        "artefato_zpl": gerador.decodificar_artefato(row[8]) if len(row) > 8 and row[8] else "",
+        "artefato_epl": gerador.decodificar_artefato(row[9]) if len(row) > 9 and row[9] else "",
+        "fidelidade": bool(row[10]) if len(row) > 10 else False,
         "campos": [
             {
                 "id": c[0], "tipo": c[1], "x_mm": float(c[2]), "y_mm": float(c[3]),
@@ -103,7 +105,7 @@ def listar_modelos(user: dict = Depends(exigir_ver)) -> dict:
         rows = conn.execute(
             """
             SELECT m.id, m.nome, m.descricao, m.largura_mm, m.altura_mm, m.dpi, m.origem,
-                   m.arquivo_nome,
+                   m.arquivo_nome, m.fidelidade,
                    (SELECT status FROM etq_conversao c WHERE c.modelo_id = m.id ORDER BY c.id DESC LIMIT 1) AS conv,
                    (m.preview IS NOT NULL) AS tem_preview
             FROM etq_modelo m ORDER BY lower(m.nome)
@@ -113,7 +115,7 @@ def listar_modelos(user: dict = Depends(exigir_ver)) -> dict:
         "modelos": [
             {"id": r[0], "nome": r[1], "descricao": r[2], "largura_mm": float(r[3]),
              "altura_mm": float(r[4]), "dpi": r[5], "origem": r[6], "arquivo_nome": r[7],
-             "conversao": r[8], "tem_preview": bool(r[9])}
+             "fidelidade": bool(r[8]), "conversao": r[9], "tem_preview": bool(r[10])}
             for r in rows
         ]
     }
@@ -124,7 +126,7 @@ def detalhe_modelo(item_id: int, user: dict = Depends(exigir_ver)) -> dict:
     with db.connect() as conn:
         row = conn.execute(
             "SELECT id, nome, descricao, largura_mm, altura_mm, dpi, origem, arquivo_nome, "
-            "artefato_zpl, artefato_epl FROM etq_modelo WHERE id = %s",
+            "artefato_zpl, artefato_epl, fidelidade FROM etq_modelo WHERE id = %s",
             (item_id,),
         ).fetchone()
         if not row:
@@ -163,11 +165,11 @@ def criar_modelo(dados: ModeloIn, user: dict = Depends(exigir_editar)) -> dict:
     with db.connect() as conn:
         row = conn.execute(
             """
-            INSERT INTO etq_modelo (nome, descricao, largura_mm, altura_mm, dpi, origem, criado_por)
-            VALUES (%s, %s, %s, %s, %s, 'manual', %s) RETURNING id
+            INSERT INTO etq_modelo (nome, descricao, largura_mm, altura_mm, dpi, origem, fidelidade, criado_por)
+            VALUES (%s, %s, %s, %s, %s, 'manual', %s, %s) RETURNING id
             """,
             (dados.nome.strip(), dados.descricao.strip(), dados.largura_mm, dados.altura_mm,
-             dados.dpi, user.get("username", "")),
+             dados.dpi, dados.fidelidade, user.get("username", "")),
         ).fetchone()
         _gravar_campos(conn, row[0], dados.campos)
     return {"id": row[0]}
@@ -182,9 +184,10 @@ def atualizar_modelo(item_id: int, dados: ModeloIn, user: dict = Depends(exigir_
         conn.execute(
             """
             UPDATE etq_modelo SET nome = %s, descricao = %s, largura_mm = %s, altura_mm = %s,
-                dpi = %s, updated_at = now() WHERE id = %s
+                dpi = %s, fidelidade = %s, updated_at = now() WHERE id = %s
             """,
-            (dados.nome.strip(), dados.descricao.strip(), dados.largura_mm, dados.altura_mm, dados.dpi, item_id),
+            (dados.nome.strip(), dados.descricao.strip(), dados.largura_mm, dados.altura_mm,
+             dados.dpi, dados.fidelidade, item_id),
         )
         _gravar_campos(conn, item_id, dados.campos)
     return {"ok": True}

@@ -472,6 +472,7 @@ function desenharDesigner() {
     '<div class="cabeca"><h2>' + escapar(etq.nome) + "</h2>" +
     (etq.origem === "importado" ? '<span class="fraco">importada' + (etq.arquivo_nome ? " de " + escapar(etq.arquivo_nome) : "") + "</span>" : "") +
     '<button id="exc-etq" class="btn-perigo">Excluir</button></div>' +
+    ((etq.artefato_epl || etq.artefato_zpl) ? '<label class="caixa"><input type="checkbox" id="e-fidelidade"' + (etq.fidelidade ? " checked" : "") + "> Imprimir o código importado como veio (fidelidade total — ignora os campos acima)</label>" : "") +
     '<div class="dupla">' +
     '<label class="campo">Nome<input id="e-nome" value="' + escapar(etq.nome) + '"></label>' +
     '<label class="campo">DPI<select id="e-dpi">' + opcoes([{ v: 203, t: "203" }, { v: 300, t: "300" }, { v: 600, t: "600" }], etq.dpi) + "</select></label></div>" +
@@ -621,7 +622,9 @@ function adicionarCampo(tipo) {
 
 async function salvarEtiqueta() {
   const nome = document.getElementById("e-nome").value;
-  const corpo = { nome, descricao: "", largura_mm: etq.largura_mm, altura_mm: etq.altura_mm, dpi: etq.dpi, campos: etq.campos };
+  const fidelidadeEl = document.getElementById("e-fidelidade");
+  const fidelidade = fidelidadeEl ? fidelidadeEl.checked : Boolean(etq.fidelidade);
+  const corpo = { nome, descricao: "", largura_mm: etq.largura_mm, altura_mm: etq.altura_mm, dpi: etq.dpi, fidelidade, campos: etq.campos };
   try {
     if (etq.id) await api("/modelos/" + etq.id, { method: "PUT", body: corpo });
     else { const r = await api("/modelos", { method: "POST", body: corpo }); etq.id = r.id; }

@@ -2,6 +2,15 @@
 
 O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
 
+## 0.10.0 — 2026-12-23
+
+- **Importação de etiquetas BarTender (`.btw`) com fidelidade total**:
+  - O código EPL/ZPL importado é guardado em **base64** (o `GW` do BarTender tem bytes NUL, que o PostgreSQL recusa em texto) e impresso **exatamente como veio**.
+  - Correção importante: arquivos `.epl`/`.zpl` eram lidos como **UTF-8**, o que **corrompia** os gráficos binários; agora usa **latin-1** (mapeamento byte a byte).
+  - Novo campo **"Imprimir o código importado como veio (fidelidade total)"** no designer: quando marcado, a impressão usa o código original em vez de regerar dos campos.
+  - Fluxo validado: `.btw` → BarTender (impressão em arquivo) → importar → imprimir na Elgin **idêntico ao original**.
+- **Conversão assistida**: `agente/converter-btw.ps1` e `agente/coletor-btw.ps1` (o UltraLite não aceita automação).
+
 ## 0.9.0 — 2026-12-23
 
 - **Impressão EPL2 validada na Elgin L42 Pro** (ajustes para a impressora real):

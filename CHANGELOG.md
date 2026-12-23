@@ -2,6 +2,14 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.26 - 2026-12-23
+
+- **Módulo Etiquetas — importação de `.btw` com fidelidade total** (validado na Elgin):
+  - Código importado guardado em base64 (o gráfico do BarTender tem bytes NUL) e impresso exatamente como veio.
+  - **Correção**: `.epl`/`.zpl` eram lidos como UTF-8, corrompendo os gráficos; agora usam latin-1.
+  - Campo "fidelidade total" no designer.
+- Ferramentas de **conversão assistida** de `.btw` (`converter-btw.ps1`, `coletor-btw.ps1`), já que o BarTender UltraLite não aceita automação.
+
 ## 0.9.25 - 2026-12-23
 
 - **Módulo Etiquetas**: impressão **EPL2 validada na Elgin L42 Pro** — correção das fontes/multiplicadores do texto, **QR desenhado como gráfico** (`GW`, o EPL2 deste firmware não tem QR nativo), **gap** entre etiquetas no comando `Q` (novo campo na impressora) e payload em base64.

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from . import auth, db
+from . import auth, db, gerador
 
 router = APIRouter(prefix="/etiquetas/api", tags=["importar"])
 
@@ -160,10 +160,13 @@ def _inserir_modelo(conn, nome, largura, altura, dpi, origem, campos, criado_por
         """
         INSERT INTO etq_modelo
             (nome, descricao, largura_mm, altura_mm, dpi, origem, artefato_zpl, artefato_epl,
-             arquivo_nome, btw, criado_por)
-        VALUES (%s, '', %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id
+             arquivo_nome, btw, fidelidade, criado_por)
+        VALUES (%s, '', %s, %s, %s, %s, %s, %s, %s, %s, true, %s) RETURNING id
         """,
-        (nome, largura, altura, dpi, origem, artefato_zpl, artefato_epl, arquivo_nome, btw, criado_por),
+        (nome, largura, altura, dpi, origem,
+         gerador.codificar_artefato(artefato_zpl) if artefato_zpl else "",
+         gerador.codificar_artefato(artefato_epl) if artefato_epl else "",
+         arquivo_nome, btw, criado_por),
     ).fetchone()
     modelo_id = row[0]
     for ordem, c in enumerate(campos):
@@ -216,7 +219,8 @@ async def importar_arquivo(arquivo: UploadFile = File(...), user: dict = Depends
     ext = os.path.splitext(nome_arquivo)[1].lower()
     conteudo = await arquivo.read()
     if ext in TEXTO_EXT:
-        texto = conteudo.decode("utf-8", "replace")
+        # latin-1 preserva os bytes 0-255 (o EPL/ZPL do BarTender tem gráficos binários).
+        texto = conteudo.decode("latin-1")
         linguagem = "epl" if ext == ".epl" else "zpl"
         modelo = parse_epl(texto) if linguagem == "epl" else parse_zpl(texto)
         artefatos = ({"artefato_zpl": "", "artefato_epl": texto} if linguagem == "epl"
@@ -347,7 +351,9 @@ def agente_resultado(job_id: int, dados: ResultadoIn, user: dict = Depends(exigi
                     preview = COALESCE(%s, preview), updated_at = now()
                 WHERE id = %s
                 """,
-                (dados.zpl, dados.epl, preview, modelo_id),
+                (gerador.codificar_artefato(dados.zpl) if dados.zpl else "",
+                 gerador.codificar_artefato(dados.epl) if dados.epl else "",
+                 preview, modelo_id),
             )
             if campos:
                 conn.execute("DELETE FROM etq_campo WHERE modelo_id = %s", (modelo_id,))
