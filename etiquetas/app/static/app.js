@@ -523,7 +523,7 @@ async function renderDesigner() {
         '<label class="campo" style="margin:0;flex:1">Etiqueta<select id="sel-etq">' +
         (opcoesEtq || '<option value="">(nenhuma)</option>') + "</select></label>" +
         '<label class="campo" style="margin:0;width:170px">Zoom (edição)<select id="sel-zoom">' +
-        opcoes([{ v: "auto", t: "Ajustar à tela" }, { v: 100, t: "100% (real)" }, { v: 150, t: "150%" }, { v: 200, t: "200%" }, { v: 300, t: "300%" }, { v: 400, t: "400%" }, { v: 600, t: "600%" }], zoomDesigner) +
+        opcoes([{ v: "auto", t: "Ajustar à tela" }, { v: 100, t: "100% (real)" }, { v: 150, t: "150%" }, { v: 200, t: "200%" }, { v: 300, t: "300%" }, { v: 400, t: "400%" }], zoomDesigner) +
         "</select></label>" +
         '<div class="acoes" style="margin:0">' +
         '<button id="nova-etq" class="btn">+ Nova</button>' +
@@ -601,18 +601,22 @@ function desenharDesigner() {
         '<button class="btn-sec" data-add="qr">+ QR</button>' +
         '<button class="btn-sec" data-add="linha">+ Linha</button>' +
         '<button class="btn-sec" data-add="retangulo">+ Retângulo</button></div>') +
+    '<div class="designer-editor">' +
+    '<div class="designer-canvas-col">' +
     '<div class="etq-palco"><div class="etq-canvas" id="etq-canvas"></div></div>' +
     '<p class="fraco" style="text-align:center">' + etq.largura_mm + " × " + etq.altura_mm + " mm · " + etq.dpi + " dpi" +
     ((etq.artefato_epl || etq.artefato_zpl) && etq.fidelidade ? " · exibindo a etiqueta importada" : "") + "</p>" +
+    "</div>" +
+    '<aside class="designer-lateral">' +
+    '<div class="bloco"><h3>Propriedades do campo</h3><div id="etq-props"></div></div>' +
+    '<div class="bloco"><h3>Campos da etiqueta</h3><ul class="lista" id="lista-campos"></ul></div>' +
+    "</aside></div>" +
     '<div class="acoes"><button id="salvar-etq" class="btn">Salvar</button>' +
     '<button id="gerar-zpl" class="btn-sec">Ver ZPL</button>' +
     '<button id="gerar-epl" class="btn-sec">Ver EPL</button>' +
     '<button id="regerar-previa" class="btn-sec">Atualizar prévia</button></div>' +
     '<div id="etq-codigo" class="codigo"></div>' +
-    '<div class="designer-info">' +
-    '<div class="bloco"><h3>Campos da etiqueta</h3><ul class="lista" id="lista-campos"></ul></div>' +
-    '<div class="bloco"><h3>Propriedades do campo</h3><div id="etq-props"></div></div>' +
-    '<div class="bloco"><h3>Dados (tags)</h3><div id="etq-dados"></div></div></div>';
+    '<div class="bloco"><h3>Dados (tags)</h3><div id="etq-dados"></div></div>';
 
   document.getElementById("e-dpi").addEventListener("change", (e) => { etq.dpi = Number(e.target.value); });
   document.getElementById("e-larg").addEventListener("change", (e) => { etq.largura_mm = Number(e.target.value) || 100; desenharCanvas(); });
