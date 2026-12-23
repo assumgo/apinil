@@ -8,6 +8,28 @@ as duas funções do agente: **conversão `.btw`/`.lbl` → ZPL/EPL** e **impres
 
 ---
 
+## Instalação rápida (recomendada)
+
+Numa máquina que vai converter/imprimir (com o BarTender e os drivers já instalados),
+rode **como Administrador**, na pasta dos scripts:
+
+```powershell
+.\preparar-estacao.ps1 -Token "SEU_TOKEN"
+.\preparar-estacao.ps1 -Token "SEU_TOKEN" -CriarTarefas          # + início automático
+.\preparar-estacao.ps1 -Token "SEU_TOKEN" -Driver "ZDesigner ZT230 (203 dpi)" -LinguagemSaida zpl
+```
+
+O script faz tudo:
+
+1. cria as pastas de trabalho;
+2. cria a **impressora que grava em arquivo** (`ETQ-Arquivo`);
+3. grava o **`agente.config.json`** (servidor + token) ao lado dos scripts;
+4. **testa** o servidor e o token;
+5. (com `-CriarTarefas`) cria as **tarefas do Agendador** do coletor e do agente;
+6. roda o **diagnóstico** no fim.
+
+O `-Token` é o `ETQ_AGENT_TOKEN` configurado no servidor.
+
 ## 0. Pré-requisitos
 
 - Windows 10/11 com **PowerShell 5.1+** (`pwsh` ou `powershell`).

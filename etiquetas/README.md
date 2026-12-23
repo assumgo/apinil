@@ -78,6 +78,11 @@ pwsh -File agente\etiquetas-agente.ps1
 - Para iniciar junto com o Windows, crie uma tarefa no **Agendador de Tarefas** ("Ao iniciar o computador").
 - A linha de comando do BarTender UltraLite (`barTenderArgumentos`) ainda precisa ser
   validada com a impressora real; o modelo em `agente.config.example.json` é o ponto de partida.
+- **Preparar a máquina** (pastas, impressora de arquivo, configuração e tarefas de
+  início automático) — como Administrador, na pasta dos scripts:
+  ```powershell
+  .\preparar-estacao.ps1 -Token "<ETQ_AGENT_TOKEN>" -CriarTarefas
+  ```
 - **Guia completo**: [`agente/VALIDACAO.md`](agente/VALIDACAO.md).
 - **Diagnóstico** (confere configuração, servidor, token, BarTender e impressoras):
   ```powershell
