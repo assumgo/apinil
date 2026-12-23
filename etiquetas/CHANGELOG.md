@@ -2,6 +2,12 @@
 
 O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
 
+## 0.13.6 — 2026-12-23
+
+- **Designer — topo e dados da etiqueta**:
+  - botão **Excluir** na **mesma linha** do seletor de Etiqueta (e caixa do seletor reduzida);
+  - **Nome, DPI, Largura (mm) e Altura (mm)** agora ficam em **uma única linha**.
+
 ## 0.13.5 — 2026-12-23
 
 - **Designer — layout**: as **Propriedades do campo** agora ficam **à direita da etiqueta**, com a lista de **Campos** logo abaixo delas (na mesma coluna). O zoom de edição vai até **400%**.
