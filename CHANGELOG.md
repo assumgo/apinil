@@ -2,6 +2,10 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.30 - 2026-12-23
+
+- **Correção do vhost do grupo `etiqueta.apinil.com`**: o `install-vhost.sh` agora **localiza o certificado** em `/etc/letsencrypt/live` pelo **SAN do domínio** (a pasta do certificado não estava com o nome `financ.apinil.com`). Com isso o vhost do grupo passa a ser gerado com o template atual e o **`/etiquetas/` funciona** nesses domínios.
+
 ## 0.9.29 - 2026-12-23
 
 - **Vhost multi-domínio**: o deploy passa a atualizar também o vhost do grupo `financ/finan/etiqueta/etiquetas.apinil.com` (certificado próprio), que estava com o **template antigo** e por isso **não tinha a rota `/etiquetas/`** — os domínios serviam o site e o `/restrito/`, mas davam 404 em `/etiquetas/`.

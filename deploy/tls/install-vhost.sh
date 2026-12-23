@@ -2,10 +2,12 @@
 # Instala/atualiza o vhost do nginx (sem certbot). Idempotente.
 #
 # Uso:
-#   sudo ./deploy/tls/install-vhost.sh <cert-name> [outro-nome ...]
+#   sudo ./deploy/tls/install-vhost.sh <dominio-ou-cert> [outros-dominios ...]
 #
-# Escreve /etc/nginx/sites-available/apinil-<cert-name>.conf com
-# `server_name <cert-name> [outros...]` e o certificado de <cert-name>.
+# O certificado é localizado em /etc/letsencrypt/live (pelo nome ou pelo SAN que
+# cobre o domínio). Escreve /etc/nginx/sites-available/apinil-<cert>.conf com
+# `server_name` para todos os domínios informados.
+#
 # É chamado pelo deploy para manter o vhost em sincronia com o repositório
 # (por exemplo, o proxy de /etiquetas).
 #
@@ -14,30 +16,52 @@
 # não passar no `nginx -t`.
 set -euo pipefail
 
-CERT_NAME="${1:-}"
+ALVO="${1:-}"
 shift || true
 EXTRAS=("$@")
 
 NGINX_BIN="$(command -v nginx || echo /usr/sbin/nginx)"
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONF_DEST="/etc/nginx/sites-available/apinil-$CERT_NAME.conf"
+
+if [ -z "$ALVO" ]; then
+  echo "Uso: sudo $0 <dominio-ou-cert> [outros-dominios...]" >&2
+  exit 1
+fi
+
+# Localiza o certificado: primeiro pelo nome da pasta, depois pelo SAN.
+CERT_NAME=""
+if [ -f "/etc/letsencrypt/live/$ALVO/fullchain.pem" ]; then
+  CERT_NAME="$ALVO"
+else
+  for pasta in /etc/letsencrypt/live/*/; do
+    [ -f "$pasta/fullchain.pem" ] || continue
+    nome="$(basename "$pasta")"
+    [ "$nome" = "README" ] && continue
+    if openssl x509 -in "$pasta/fullchain.pem" -noout -text 2>/dev/null | grep -Eq "DNS:$ALVO([,[:space:]]|$)"; then
+      CERT_NAME="$nome"
+      break
+    fi
+  done
+fi
 
 if [ -z "$CERT_NAME" ]; then
-  echo "Uso: sudo $0 <cert-name> [outros-nomes...]" >&2
+  echo "Nenhum certificado em /etc/letsencrypt/live cobre $ALVO." >&2
   exit 1
 fi
 
 CERT="/etc/letsencrypt/live/$CERT_NAME/fullchain.pem"
 KEY="/etc/letsencrypt/live/$CERT_NAME/privkey.pem"
 if [ ! -f "$CERT" ] || [ ! -f "$KEY" ]; then
-  echo "Certificado ausente em /etc/letsencrypt/live/$CERT_NAME; vhost não alterado." >&2
+  echo "Certificado ausente em /etc/letsencrypt/live/$CERT_NAME." >&2
   exit 1
 fi
 
-SERVER_NAMES="$CERT_NAME"
+SERVER_NAMES="$ALVO"
 for extra in ${EXTRAS[@]+"${EXTRAS[@]}"}; do
   [ -n "$extra" ] && SERVER_NAMES="$SERVER_NAMES $extra"
 done
+
+CONF_DEST="/etc/nginx/sites-available/apinil-$CERT_NAME.conf"
 
 TMP="$(mktemp)"
 sed -e "s|__SERVER_NAME__|$SERVER_NAMES|g" \
@@ -95,4 +119,4 @@ if command -v systemctl >/dev/null 2>&1; then
 fi
 "$NGINX_BIN" -s reload 2>/dev/null || true
 
-echo "vhost instalado: $SERVER_NAMES (nginx $NGINX_VERSION, arquivo $(basename "$CONF_DEST"))"
+echo "vhost instalado: $SERVER_NAMES (cert $CERT_NAME, nginx $NGINX_VERSION, arquivo $(basename "$CONF_DEST"))"
