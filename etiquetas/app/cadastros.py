@@ -33,6 +33,7 @@ class ImpressoraIn(BaseModel):
     dpi: int = 203
     largura_mm: float = 100
     altura_mm: float = 50
+    gap_mm: float = 3
     ativo: bool = True
 
 
@@ -68,7 +69,7 @@ def listar_impressoras(user: dict = Depends(exigir_impressoras)) -> dict:
         rows = conn.execute(
             """
             SELECT id, nome, marca, modelo, linguagem, conexao, endereco, porta,
-                   nome_local, dpi, largura_mm, altura_mm, ativo
+                   nome_local, dpi, largura_mm, altura_mm, gap_mm, ativo
             FROM etq_impressora ORDER BY lower(nome)
             """
         ).fetchall()
@@ -79,7 +80,8 @@ def _impressora_para_dict(r) -> dict:
     return {
         "id": r[0], "nome": r[1], "marca": r[2], "modelo": r[3], "linguagem": r[4],
         "conexao": r[5], "endereco": r[6], "porta": r[7], "nome_local": r[8],
-        "dpi": r[9], "largura_mm": float(r[10]), "altura_mm": float(r[11]), "ativo": bool(r[12]),
+        "dpi": r[9], "largura_mm": float(r[10]), "altura_mm": float(r[11]),
+        "gap_mm": float(r[12]), "ativo": bool(r[13]),
     }
 
 
@@ -90,13 +92,13 @@ def criar_impressora(dados: ImpressoraIn, user: dict = Depends(exigir_impressora
         row = conn.execute(
             """
             INSERT INTO etq_impressora
-                (nome, marca, modelo, linguagem, conexao, endereco, porta, nome_local, dpi, largura_mm, altura_mm, ativo)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                (nome, marca, modelo, linguagem, conexao, endereco, porta, nome_local, dpi, largura_mm, altura_mm, gap_mm, ativo)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING id
             """,
             (dados.nome.strip(), dados.marca, dados.modelo.strip(), dados.linguagem, dados.conexao,
              dados.endereco.strip(), dados.porta, dados.nome_local.strip(), dados.dpi,
-             dados.largura_mm, dados.altura_mm, dados.ativo),
+             dados.largura_mm, dados.altura_mm, dados.gap_mm, dados.ativo),
         ).fetchone()
     return {"id": row[0]}
 
@@ -112,12 +114,12 @@ def atualizar_impressora(item_id: int, dados: ImpressoraIn, user: dict = Depends
             UPDATE etq_impressora
             SET nome = %s, marca = %s, modelo = %s, linguagem = %s, conexao = %s,
                 endereco = %s, porta = %s, nome_local = %s, dpi = %s,
-                largura_mm = %s, altura_mm = %s, ativo = %s, updated_at = now()
+                largura_mm = %s, altura_mm = %s, gap_mm = %s, ativo = %s, updated_at = now()
             WHERE id = %s
             """,
             (dados.nome.strip(), dados.marca, dados.modelo.strip(), dados.linguagem, dados.conexao,
              dados.endereco.strip(), dados.porta, dados.nome_local.strip(), dados.dpi,
-             dados.largura_mm, dados.altura_mm, dados.ativo, item_id),
+             dados.largura_mm, dados.altura_mm, dados.gap_mm, dados.ativo, item_id),
         )
     return {"ok": True}
 

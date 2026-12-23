@@ -2,6 +2,11 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.25 - 2026-12-23
+
+- **Módulo Etiquetas**: impressão **EPL2 validada na Elgin L42 Pro** — correção das fontes/multiplicadores do texto, **QR desenhado como gráfico** (`GW`, o EPL2 deste firmware não tem QR nativo), **gap** entre etiquetas no comando `Q` (novo campo na impressora) e payload em base64.
+- **Agente local**: validado o envio cru para a impressora USB e a fila de conversão; guia de validação em `etiquetas/agente/VALIDACAO.md`.
+
 ## 0.9.24 - 2026-12-21
 
 - **Correções de deploy** (encontradas ao publicar o módulo Etiquetas):

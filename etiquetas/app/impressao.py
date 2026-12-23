@@ -50,20 +50,32 @@ def _carregar_modelo(conn, modelo_id: int):
 
 def _carregar_impressora(conn, impressora_id: int):
     row = conn.execute(
-        "SELECT nome, marca, linguagem, conexao, endereco, porta, nome_local FROM etq_impressora WHERE id = %s",
+        "SELECT nome, marca, linguagem, conexao, endereco, porta, nome_local, gap_mm FROM etq_impressora WHERE id = %s",
         (impressora_id,),
     ).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="Impressora não encontrada.")
     return {
         "nome": row[0], "marca": row[1], "linguagem": row[2], "conexao": row[3],
-        "endereco": row[4], "porta": row[5], "nome_local": row[6],
+        "endereco": row[4], "porta": row[5], "nome_local": row[6], "gap_mm": float(row[7]),
     }
 
 
-def _enviar_rede(endereco: str, porta: int, payload: str) -> None:
+def _enviar_rede(endereco: str, porta: int, dados: bytes) -> None:
     with socket.create_connection((endereco, int(porta)), timeout=5) as sock:
-        sock.sendall(payload.encode("utf-8", "replace"))
+        sock.sendall(dados)
+
+
+def _payload_bytes(payload: str) -> bytes:
+    # latin-1 preserva os bytes 0-255 usados nos gráficos (QR via GW).
+    return payload.encode("latin-1", "replace")
+
+
+def _dados_para_base64(dados: str) -> str:
+    """O payload é guardado como 'b64:<base64>' porque o QR traz bytes NUL."""
+    if dados.startswith("b64:"):
+        return dados[4:]
+    return base64.b64encode(_payload_bytes(dados)).decode("ascii")
 
 
 @router.post("/imprimir")
@@ -73,6 +85,7 @@ def imprimir(dados: ImprimirIn, user: dict = Depends(exigir_imprimir)) -> dict:
     with db.connect() as conn:
         modelo, campos, artefato_zpl, artefato_epl = _carregar_modelo(conn, dados.modelo_id)
         impressora = _carregar_impressora(conn, dados.impressora_id)
+    modelo["gap_mm"] = impressora["gap_mm"]
 
     linguagem = dados.linguagem or impressora["linguagem"]
     if linguagem not in ("zpl", "epl"):
@@ -103,16 +116,18 @@ def imprimir(dados: ImprimirIn, user: dict = Depends(exigir_imprimir)) -> dict:
         blocos.append((codigo + "\n") * dados.quantidade)
     payload = "".join(blocos)
     total = dados.quantidade * len(registros)
+    payload_bytes = _payload_bytes(payload)
 
     if impressora["conexao"] == "rede":
         try:
-            _enviar_rede(impressora["endereco"], impressora["porta"], payload)
+            _enviar_rede(impressora["endereco"], impressora["porta"], payload_bytes)
             status, mensagem = "ok", f"Enviado para {impressora['endereco']}:{impressora['porta']}."
         except OSError as exc:
             status, mensagem = "erro", f"Falha ao enviar: {exc.__class__.__name__}."
     else:
         status, mensagem = "pendente", f"Aguardando o agente local ({impressora['nome_local']})."
 
+    guardado = "b64:" + base64.b64encode(payload_bytes).decode("ascii")
     with db.connect() as conn:
         row = conn.execute(
             """
@@ -120,7 +135,7 @@ def imprimir(dados: ImprimirIn, user: dict = Depends(exigir_imprimir)) -> dict:
                 (modelo_id, impressora_id, usuario, quantidade, dados, status, mensagem)
             VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id
             """,
-            (dados.modelo_id, dados.impressora_id, user.get("username", ""), total, payload, status, mensagem),
+            (dados.modelo_id, dados.impressora_id, user.get("username", ""), total, guardado, status, mensagem),
         ).fetchone()
     return {"id": row[0], "status": status, "mensagem": mensagem, "total": total}
 
@@ -179,7 +194,7 @@ def agente_impressao(user: dict = Depends(exigir_agente)) -> dict:
         ).fetchall()
     return {"trabalhos": [
         {"id": r[0], "impressora": r[1], "nome_local": r[2], "linguagem": r[3],
-         "quantidade": r[4], "payload_base64": base64.b64encode((r[5] or "").encode("utf-8")).decode()}
+         "quantidade": r[4], "payload_base64": _dados_para_base64(r[5] or "")}
         for r in rows
     ]}
 

@@ -2,6 +2,15 @@
 
 O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
 
+## 0.9.0 — 2026-12-23
+
+- **Impressão EPL2 validada na Elgin L42 Pro** (ajustes para a impressora real):
+  - **Texto**: o EPL2 usa fonte + multiplicador; o gerador usava a altura em dots como multiplicador (texto gigante/fora da etiqueta). Agora escolhe a fonte (1–5) e o multiplicador corretos, com rotação.
+  - **QR Code**: o comando nativo de QR do EPL2 só existe em modelos japoneses; o QR passou a ser enviado como **gráfico** (`GW`), desenhado a partir da matriz do QR (biblioteca `qrcode`) e dimensionado pelo **tamanho em mm** do campo.
+  - **Alinhamento**: o comando `Q` passou a incluir o **gap** entre etiquetas (novo campo "Gap (mm)" na impressora); sem ele a impressora "andava" e imprimia em cima de duas etiquetas.
+  - **Payload**: guardado em base64 (`b64:`) porque o QR contém bytes NUL, que o PostgreSQL não aceita em texto.
+- **Zebra**: QR em ZPL também passou a respeitar o tamanho em mm do campo.
+
 ## 0.8.0 — 2026-12-21
 
 - **Fase 8 — Ajustes finais**:
