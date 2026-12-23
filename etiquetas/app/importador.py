@@ -155,6 +155,23 @@ def parse_epl(texto: str, dpi: int = 203) -> dict:
     return {"largura_mm": largura, "altura_mm": altura, "dpi": dpi, "campos": campos}
 
 
+def _gravar_campos(conn, modelo_id, campos) -> None:
+    conn.execute("DELETE FROM etq_campo WHERE modelo_id = %s", (modelo_id,))
+    for ordem, c in enumerate(campos):
+        conn.execute(
+            """
+            INSERT INTO etq_campo
+                (modelo_id, ordem, tipo, x_mm, y_mm, largura_mm, altura_mm, fonte, tamanho,
+                 rotacao, alinhamento, conteudo, tag, subtipo)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (modelo_id, ordem, c.get("tipo", "texto"), c.get("x_mm", 0), c.get("y_mm", 0),
+             c.get("largura_mm", 0), c.get("altura_mm", 0), c.get("fonte", "A"), c.get("tamanho", 30),
+             c.get("rotacao", 0), c.get("alinhamento", "left"), c.get("conteudo", ""),
+             c.get("tag", ""), c.get("subtipo", "")),
+        )
+
+
 def _inserir_modelo(conn, nome, largura, altura, dpi, origem, campos, criado_por, artefato_zpl="", artefato_epl="", arquivo_nome="", btw=None):
     row = conn.execute(
         """
@@ -169,19 +186,7 @@ def _inserir_modelo(conn, nome, largura, altura, dpi, origem, campos, criado_por
          arquivo_nome, btw, criado_por),
     ).fetchone()
     modelo_id = row[0]
-    for ordem, c in enumerate(campos):
-        conn.execute(
-            """
-            INSERT INTO etq_campo
-                (modelo_id, ordem, tipo, x_mm, y_mm, largura_mm, altura_mm, fonte, tamanho,
-                 rotacao, alinhamento, conteudo, tag, subtipo)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """,
-            (modelo_id, ordem, c.get("tipo", "texto"), c.get("x_mm", 0), c.get("y_mm", 0),
-             c.get("largura_mm", 0), c.get("altura_mm", 0), c.get("fonte", "A"), c.get("tamanho", 30),
-             c.get("rotacao", 0), c.get("alinhamento", "left"), c.get("conteudo", ""),
-             c.get("tag", ""), c.get("subtipo", "")),
-        )
+    _gravar_campos(conn, modelo_id, campos)
     return modelo_id
 
 
@@ -356,18 +361,71 @@ def agente_resultado(job_id: int, dados: ResultadoIn, user: dict = Depends(exigi
                  preview, modelo_id),
             )
             if campos:
-                conn.execute("DELETE FROM etq_campo WHERE modelo_id = %s", (modelo_id,))
-                for ordem, c in enumerate(campos):
-                    conn.execute(
-                        """
-                        INSERT INTO etq_campo
-                            (modelo_id, ordem, tipo, x_mm, y_mm, largura_mm, altura_mm, fonte, tamanho,
-                             rotacao, alinhamento, conteudo, tag, subtipo)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                        """,
-                        (modelo_id, ordem, c.get("tipo", "texto"), c.get("x_mm", 0), c.get("y_mm", 0),
-                         c.get("largura_mm", 0), c.get("altura_mm", 0), c.get("fonte", "A"),
-                         c.get("tamanho", 30), c.get("rotacao", 0), c.get("alinhamento", "left"),
-                         c.get("conteudo", ""), c.get("tag", ""), c.get("subtipo", "")),
-                    )
+                _gravar_campos(conn, modelo_id, campos)
     return {"ok": True}
+
+
+class ImportarAgenteIn(BaseModel):
+    nome: str = ""
+    linguagem: str = "epl"
+    conteudo_base64: str
+    arquivo_nome: str = ""
+
+
+@router.post("/agente/importar")
+def agente_importar(dados: ImportarAgenteIn, user: dict = Depends(exigir_agente)) -> dict:
+    """Importa (ou atualiza) uma etiqueta convertida pelo agente/coletor.
+
+    Chamado pelo `coletor-btw.ps1` logo depois de capturar o código gerado pelo
+    BarTender, com o token do agente — assim a etiqueta já aparece no sistema.
+    """
+    if dados.linguagem not in ("zpl", "epl"):
+        raise HTTPException(status_code=400, detail="Linguagem inválida.")
+    try:
+        conteudo = base64.b64decode((dados.conteudo_base64 or "").split(",")[-1])
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=400, detail="Conteúdo inválido.") from exc
+    if not conteudo:
+        raise HTTPException(status_code=400, detail="Conteúdo vazio.")
+
+    texto = conteudo.decode("latin-1")
+    if dados.linguagem == "epl":
+        modelo = parse_epl(texto)
+        artefato_zpl, artefato_epl = "", texto
+    else:
+        modelo = parse_zpl(texto)
+        artefato_zpl, artefato_epl = texto, ""
+
+    nome = (dados.nome or "").strip() or "Etiqueta importada"
+    with db.connect() as conn:
+        existente = conn.execute(
+            "SELECT id FROM etq_modelo WHERE lower(nome) = lower(%s) AND origem = 'importado' ORDER BY id LIMIT 1",
+            (nome,),
+        ).fetchone()
+        if existente:
+            modelo_id = existente[0]
+            # COALESCE(NULLIF(...)) preserva o código da outra linguagem (ex.: EPL e ZPL).
+            conn.execute(
+                """
+                UPDATE etq_modelo SET largura_mm = %s, altura_mm = %s, dpi = %s,
+                    artefato_zpl = COALESCE(NULLIF(%s, ''), artefato_zpl),
+                    artefato_epl = COALESCE(NULLIF(%s, ''), artefato_epl),
+                    arquivo_nome = %s, fidelidade = true, updated_at = now()
+                WHERE id = %s
+                """,
+                (modelo["largura_mm"], modelo["altura_mm"], 203,
+                 gerador.codificar_artefato(artefato_zpl) if artefato_zpl else "",
+                 gerador.codificar_artefato(artefato_epl) if artefato_epl else "",
+                 dados.arquivo_nome, modelo_id),
+            )
+            _gravar_campos(conn, modelo_id, modelo["campos"])
+            acao = "atualizada"
+        else:
+            modelo_id = _inserir_modelo(
+                conn, nome, modelo["largura_mm"], modelo["altura_mm"], 203, "importado",
+                modelo["campos"], user.get("username", "agente"),
+                artefato_zpl=artefato_zpl, artefato_epl=artefato_epl,
+                arquivo_nome=dados.arquivo_nome,
+            )
+            acao = "criada"
+    return {"id": modelo_id, "campos": len(modelo["campos"]), "acao": acao}

@@ -2,6 +2,17 @@
 
 O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
 
+## 0.11.0 — 2026-12-23
+
+- **Importação automática (coletor → sistema)**:
+  - Novo endpoint **`POST /agente/importar`** (autenticado pelo token do agente) que
+    importa a etiqueta convertida e, se já existir com o mesmo nome, **atualiza** em vez de
+    duplicar — **preservando** o código da outra linguagem (EPL e ZPL no mesmo modelo).
+  - O **`coletor-btw.ps1`** agora envia cada etiqueta ao sistema assim que você a imprime
+    no BarTender. Servidor e token vêm do `agente.config.json`; `-NaoImportar` salva só local.
+  - Detector de EPL corrigido (o código do BarTender começa com `I8,...`, não com `N`).
+  - Documentação do fluxo para **vários usuários em várias máquinas**.
+
 ## 0.10.0 — 2026-12-23
 
 - **Importação de etiquetas BarTender (`.btw`) com fidelidade total**:
