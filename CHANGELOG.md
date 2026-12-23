@@ -2,6 +2,10 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.42 - 2026-12-23
+
+- **Etiquetas — designer**: botão **Excluir** na mesma linha do seletor de etiqueta (seletor mais compacto) e **Nome / DPI / Largura / Altura** em uma única linha.
+
 ## 0.9.41 - 2026-12-23
 
 - **Etiquetas — designer**: propriedades do campo **à direita da etiqueta** (com a lista de campos abaixo delas) e zoom de edição até **400%**.

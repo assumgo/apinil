@@ -520,12 +520,13 @@ async function renderDesigner() {
   painel(
     '<section class="cartao designer-full">' +
       '<div class="designer-topo">' +
-        '<label class="campo" style="margin:0;flex:1">Etiqueta<select id="sel-etq">' +
+        '<label class="campo" style="margin:0;width:200px">Etiqueta<select id="sel-etq">' +
         (opcoesEtq || '<option value="">(nenhuma)</option>') + "</select></label>" +
-        '<label class="campo" style="margin:0;width:170px">Zoom (edição)<select id="sel-zoom">' +
+        '<button id="exc-etq" class="btn-perigo">Excluir</button>' +
+        '<label class="campo" style="margin:0;width:160px">Zoom (edição)<select id="sel-zoom">' +
         opcoes([{ v: "auto", t: "Ajustar à tela" }, { v: 100, t: "100% (real)" }, { v: 150, t: "150%" }, { v: 200, t: "200%" }, { v: 300, t: "300%" }, { v: 400, t: "400%" }], zoomDesigner) +
         "</select></label>" +
-        '<div class="acoes" style="margin:0">' +
+        '<div class="acoes" style="margin:0 0 0 auto">' +
         '<button id="nova-etq" class="btn">+ Nova</button>' +
         '<button id="nova-padrao" class="btn-sec">+ Padrão</button></div>' +
       "</div>" +
@@ -534,6 +535,7 @@ async function renderDesigner() {
   );
   document.getElementById("nova-etq").addEventListener("click", novaEtiqueta);
   document.getElementById("nova-padrao").addEventListener("click", novaEtiquetaPadrao);
+  document.getElementById("exc-etq").addEventListener("click", excluirEtiqueta);
   const sel = document.getElementById("sel-etq");
   if (sel) sel.addEventListener("change", (e) => { if (e.target.value) abrirEtiqueta(Number(e.target.value)); });
   const zoom = document.getElementById("sel-zoom");
@@ -583,13 +585,12 @@ function desenharDesigner() {
   const larguraPx = Math.round(etq.largura_mm * escalaAtual);
   const alturaPx = Math.round(etq.altura_mm * escalaAtual);
   area.innerHTML =
-    '<div class="cabeca"><h2>' + escapar(etq.nome) + "</h2>" +
-    (etq.origem === "importado" ? '<span class="fraco">importada' + (etq.arquivo_nome ? " de " + escapar(etq.arquivo_nome) : "") + "</span>" : "") +
-    '<button id="exc-etq" class="btn-perigo">Excluir</button></div>' +
-    '<div class="dupla">' +
+    ((etq.origem === "importado")
+      ? '<p class="fraco" style="margin:0 0 10px">importada' + (etq.arquivo_nome ? " de " + escapar(etq.arquivo_nome) : "") + "</p>"
+      : "") +
+    '<div class="linha-etq">' +
     '<label class="campo">Nome<input id="e-nome" value="' + escapar(etq.nome) + '"></label>' +
-    '<label class="campo">DPI<select id="e-dpi">' + opcoes([{ v: 203, t: "203" }, { v: 300, t: "300" }, { v: 600, t: "600" }], etq.dpi) + "</select></label></div>" +
-    '<div class="dupla">' +
+    '<label class="campo">DPI<select id="e-dpi">' + opcoes([{ v: 203, t: "203" }, { v: 300, t: "300" }, { v: 600, t: "600" }], etq.dpi) + "</select></label>" +
     '<label class="campo">Largura (mm)<input id="e-larg" type="number" step="0.1" value="' + etq.largura_mm + '"></label>' +
     '<label class="campo">Altura (mm)<input id="e-alt" type="number" step="0.1" value="' + etq.altura_mm + '"></label></div>' +
     ((etq.artefato_epl || etq.artefato_zpl) ? '<label class="caixa"><input type="checkbox" id="e-fidelidade"' + (etq.fidelidade ? " checked" : "") + "> Imprimir o código importado como veio (fidelidade total)</label>" : "") +
@@ -623,7 +624,6 @@ function desenharDesigner() {
   document.getElementById("e-alt").addEventListener("change", (e) => { etq.altura_mm = Number(e.target.value) || 50; desenharCanvas(); });
   document.querySelectorAll("[data-add]").forEach((b) => b.addEventListener("click", () => adicionarCampo(b.dataset.add)));
   document.getElementById("salvar-etq").addEventListener("click", salvarEtiqueta);
-  document.getElementById("exc-etq").addEventListener("click", excluirEtiqueta);
   document.getElementById("gerar-zpl").addEventListener("click", () => gerarCodigo("zpl"));
   document.getElementById("gerar-epl").addEventListener("click", () => gerarCodigo("epl"));
   document.getElementById("regerar-previa").addEventListener("click", () => {
