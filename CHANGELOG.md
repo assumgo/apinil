@@ -2,6 +2,10 @@
 
 O número publicado no site fica em `VERSION` e em `public/version.txt`. Cada versão estável recebe uma tag `vX.Y.Z` e um release no GitHub.
 
+## 0.9.41 - 2026-12-23
+
+- **Etiquetas — designer**: propriedades do campo **à direita da etiqueta** (com a lista de campos abaixo delas) e zoom de edição até **400%**.
+
 ## 0.9.40 - 2026-12-23
 
 - **Etiquetas — designer**: corrigido o zoom (a escala não era recalculada). Agora o "Ajustar à tela" ocupa a área e o **Zoom (edição)** vai até **600%** para editar detalhes pequenos.

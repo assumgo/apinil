@@ -2,6 +2,10 @@
 
 O projeto tem versão própria, exibida no rodapé da interface (`APP_VERSION` em `app/__init__.py`).
 
+## 0.13.5 — 2026-12-23
+
+- **Designer — layout**: as **Propriedades do campo** agora ficam **à direita da etiqueta**, com a lista de **Campos** logo abaixo delas (na mesma coluna). O zoom de edição vai até **400%**.
+
 ## 0.13.4 — 2026-12-23
 
 - **Correção do zoom no designer**: a escala não era recalculada (ficava fixa). Agora:
